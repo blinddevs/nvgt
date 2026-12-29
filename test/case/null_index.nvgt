@@ -1,0 +1,32 @@
+/* Regression test for the compiler abort when the null literal is indexed (reported upstream as
+ * samtupy/nvgt#513, fixed in this fork).
+ *
+ * Indexing the null literal used to pass the "is this an object?" test, fall through to the opIndex
+ * lookup with a null object type, and die there: an assertion in a debug build, a null dereference
+ * at address 0xa8 in a release build. Either way the whole compile died with no diagnostic and the
+ * rest of the error list was lost. The compiler must report an ordinary error instead, and it must
+ * still accept indexing a real array.
+ *
+ * Before the fix this case crashes the test runner (SIGABRT in a debug build, SIGSEGV in a release
+ * build) rather than failing an assertion, which is the failure signal for this test.
+ */
+void test_null_index_reports_error() {
+	script_module@ mod = script_get_module("nvgt_game");
+	assert(@mod != null);
+
+	string[] errors;
+	script_function@ f = mod.compile_function("null_index_read", "void test_null_index_read_body() { int x = null[0]; }", errors);
+	assert(@f == null); // the bad function must not compile
+	assert(errors.length() > 0); // and the failure must come back as a reported error
+
+	errors.resize(0);
+	@f = mod.compile_function("null_index_write", "void test_null_index_write_body() { null[0] = 5; }", errors);
+	assert(@f == null);
+	assert(errors.length() > 0);
+
+	// The fix must reject only the null literal, not indexing in general.
+	errors.resize(0);
+	script_function@ ok = mod.compile_function("null_index_control", "void test_null_index_control_body() { int[] a = {0}; int x = a[0]; }", errors);
+	assert(@ok != null);
+	assert(errors.length() == 0);
+}
