@@ -1,0 +1,16 @@
+# Plugins this build links into the engine itself, one name per line. Read by SConstruct.
+#
+# A plugin listed here is compiled as a static library and linked into nvgt.exe and into the game stubs, so every
+# compiled game has it with no #pragma plugin line and no DLL beside it. The name is the plugin's directory under
+# plugin/, or the name of the static library it builds, which is not always the same thing (plugin/phonon builds
+# nvgt_phonon).
+#
+# This file is tracked by git on purpose. The other list, user/static_plugins, is ignored by git, so anything only
+# listed there disappears on a fresh clone and in CI. Put a plugin here when the build should always have it.
+#
+# A name that matches no plugin stops the build rather than being ignored, so a typo cannot quietly remove a feature.
+#
+# nvgt_midi is deliberately not listed yet. Linking it in needs a decision on FluidSynth's licence first: the SDK
+# shipped with the plugin carries an import library for libfluidsynth-3.dll rather than a static FluidSynth, so
+# "linked in" would still mean a DLL beside the engine unless a static FluidSynth is built, and baking it in brings
+# LGPL section 6 obligations with it.

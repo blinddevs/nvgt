@@ -80,14 +80,20 @@ static_plugins = []
 static_plugins_object = None
 plugin_env = env.Clone()
 if  ARGUMENTS.get("no_plugins", "0") == "0":
-	try:
-		# First, read the list of static plugins we wish to link if available.
-		with open(os.path.join("user", "static_plugins"), "r") as f:
-			lines = f.readlines()
-			for l in lines:
-				if not l or l.startswith("#"): continue
-				static_plugins.append(l.strip())
-	except FileNotFoundError: pass
+	# First, read the list of static plugins we wish to link. Two files are read: build/static_plugins is tracked by git
+	# and holds the plugins this build always links in, so a fresh clone and a CI build produce the same engine as a
+	# working tree does, and user/static_plugins is ignored by git and holds local additions that should not be
+	# published. A name that matches no plugin is not silently ignored: it still reaches the generated plugin
+	# registration below, which then fails to compile, so a stale or misspelled entry stops the build instead of
+	# quietly dropping the feature.
+	for list_file in (os.path.join("build", "static_plugins"), os.path.join("user", "static_plugins")):
+		try:
+			with open(list_file, "r") as f:
+				for l in f.readlines():
+					l = l.strip()
+					if not l or l.startswith("#") or l in static_plugins: continue
+					static_plugins.append(l)
+		except FileNotFoundError: pass
 	if env["NVGT_TARGET"] == "android":
 		plugin_env.Append(CXXFLAGS = ["-fPIC"])
 		plugin_env["SHLIBPREFIX"] = ""
