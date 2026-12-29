@@ -574,6 +574,11 @@ bool find_embedded_pack(std::string& filename, uint64_t& file_offset, uint64_t& 
 // BGT projects (and the legacy sound pool include we ship) say pack. Two script types over one implementation
 // is the only way to give them both names: this AngelScript has no typedef, and a script wrapper class could
 // not be passed where the sound system wants a pack_interface.
+//
+// Temporary: the BGT name belongs to the legacy sound plugin, which registers pack itself
+// (plugin/legacy_sound/pack.cpp), but that plugin cannot load beside the engine's own sound registrations
+// today, so nothing provides the name for projects. This alias comes out when the plugin reconciliation in
+// legacy-sound-plugin-reconciliation.md lands.
 static void register_pack_type(asIScriptEngine* engine, const std::string& name) {
 	engine->RegisterObjectType(name.c_str(), 0, asOBJ_REF);
 	engine->RegisterObjectBehaviour(name.c_str(), asBEHAVE_FACTORY, (name + "@ a()").c_str(), asFUNCTION(pack::make), asCALL_CDECL);
