@@ -11,6 +11,7 @@
 */
 
 #include <atomic>
+#include <set>
 #include <string>
 #ifdef __APPLE__
 #include <TargetConditionals.h> // TARGET_OS_IPHONE, for the certificate verification default on iOS.
@@ -80,6 +81,52 @@ public:
 };
 static bool get_ssl_verify_certificates() { return g_ssl_verify_certificates.load(std::memory_order_relaxed); }
 static void set_ssl_verify_certificates(bool verify) { g_ssl_verify_certificates.store(verify, std::memory_order_relaxed); }
+
+// Host name verification.
+// The chain check above proves a certificate is genuine, not that it was issued for the server the script asked for. Poco
+// 1.15.4 compares the name itself, but its wildcard matching lets a pattern cover any number of labels, so a certificate
+// issued for *.example.com is accepted for a.b.example.com, which is the certificate an attacker in the middle can present.
+// The engine therefore checks the name on the connections it creates, with the rule browsers use: a wildcard covers exactly
+// one label and only as the leftmost label, so *.example.com matches a.example.com and does not match a.b.example.com or
+// example.com. Subject alternative names are used when the certificate has them, and the common name only when it does not.
+static bool nvgt_hostname_matches(const std::string& host_in, const std::string& pattern_in) {
+	std::string host = toLower(host_in), pattern = toLower(pattern_in);
+	while (!host.empty() && host.back() == '.') host.pop_back();
+	while (!pattern.empty() && pattern.back() == '.') pattern.pop_back();
+	if (host.empty() || pattern.empty()) return false;
+	if (pattern.size() > 2 && pattern.compare(0, 2, "*.") == 0) {
+		std::string suffix = pattern.substr(1);
+		if (host.size() <= suffix.size() || host.compare(host.size() - suffix.size(), suffix.size(), suffix) != 0) return false;
+		std::string label = host.substr(0, host.size() - suffix.size());
+		return !label.empty() && label.find('.') == std::string::npos;
+	}
+	return host == pattern;
+}
+template <class Certificate> static bool nvgt_certificate_matches_host(const std::string& host, Certificate& certificate) {
+	std::string common_name;
+	std::set<std::string> names;
+	certificate.extractNames(common_name, names); // Subject alternative names, or the common name when there are none.
+	for (const auto& name : names) if (nvgt_hostname_matches(host, name)) return true;
+	return false;
+}
+// A host given as an IP address can only be matched against an address stored in the certificate, which Poco does not
+// expose here, so the name check is left to Poco for those and only the chain check applies.
+static bool nvgt_host_is_ip_address(const std::string& host) {
+	IPAddress address;
+	return IPAddress::tryParse(host, address);
+}
+class nvgt_https_client_session : public HTTPSClientSession {
+public:
+	nvgt_https_client_session() {}
+	nvgt_https_client_session(const std::string& host, Poco::UInt16 port = HTTPS_PORT) : HTTPSClientSession(host, port) {}
+protected:
+	void connect(const SocketAddress& address) override {
+		HTTPSClientSession::connect(address);
+		if (!g_ssl_verify_certificates.load(std::memory_order_relaxed) || nvgt_host_is_ip_address(getHost())) return;
+		auto certificate = serverCertificate();
+		if (!nvgt_certificate_matches_host(getHost(), certificate)) throw CertificateValidationException("The certificate presented by " + getHost() + " was not issued for that name");
+	}
+};
 
 string html_entities_decode(const string& input) {
 	vector<char> buffer(input.size() + 1, '\0');
@@ -316,7 +363,7 @@ template <class T> void RegisterHTTPSession(asIScriptEngine* engine, const strin
 }
 template <class T> void RegisterHTTPClientSession(asIScriptEngine* engine, const string& type) {
 	RegisterHTTPSession<T>(engine, type);
-	if constexpr(std::is_same<T, HTTPSClientSession>::value) engine->RegisterObjectBehaviour(type.c_str(), asBEHAVE_FACTORY, format("%s@ f(const string&in host, uint16 port = 443)", type).c_str(), asFUNCTION((angelscript_refcounted_factory<T, const string&, UInt16>)), asCALL_CDECL);
+	if constexpr(std::is_base_of<HTTPSClientSession, T>::value) engine->RegisterObjectBehaviour(type.c_str(), asBEHAVE_FACTORY, format("%s@ f(const string&in host, uint16 port = 443)", type).c_str(), asFUNCTION((angelscript_refcounted_factory<T, const string&, UInt16>)), asCALL_CDECL);
 	else engine->RegisterObjectBehaviour(type.c_str(), asBEHAVE_FACTORY, format("%s@ f(const string&in host, uint16 port = 80)", type).c_str(), asFUNCTION((angelscript_refcounted_factory<T, const string&, UInt16>)), asCALL_CDECL);
 	engine->RegisterObjectMethod(type.c_str(), "void set_host(const string&in host) property", asMETHOD(T, setHost), asCALL_THISCALL);
 	engine->RegisterObjectMethod(type.c_str(), "const string& get_host() const property", asMETHOD(T, getHost), asCALL_THISCALL);
@@ -689,7 +736,7 @@ public:
 					req.setHost(_url.getHost());
 					req.setURI(path);
 					if (req.getContentType() == HTTPMessage::UNKNOWN_CONTENT_TYPE) req.setContentType("application/x-www-form-urlencoded");
-					if (!_session) _session = _url.getScheme() == "http"? new HTTPClientSession(_url.getHost(), _url.getPort()) : new HTTPSClientSession(_url.getHost(), _url.getPort());
+					if (!_session) _session = _url.getScheme() == "http"? new HTTPClientSession(_url.getHost(), _url.getPort()) : new nvgt_https_client_session(_url.getHost(), _url.getPort());
 					if (authorize) _creds.authenticate(req, tmp_response);
 					_session->setKeepAlive(_keepalive);
 					_session->setTimeout(_connect_timeout * 1000, _send_timeout * 1000, _receive_timeout * 1000);
@@ -925,9 +972,9 @@ void RegisterInternet(asIScriptEngine* engine) {
 	RegisterHTTPResponse<HTTPResponse, MessageHeader>(engine, "http_response", "internet_message_header");
 	engine->SetDefaultAccessMask(NVGT_SUBSYSTEM_NET);
 	RegisterHTTPClientSession<HTTPClientSession>(engine, "http_client");
-	RegisterHTTPClientSession<HTTPSClientSession>(engine, "https_client");
-	engine->RegisterObjectMethod("http_client", "https_client@ opCast()", asFUNCTION((angelscript_refcounted_refcast<HTTPClientSession, HTTPSClientSession>)), asCALL_CDECL_OBJFIRST);
-	engine->RegisterObjectMethod("https_client", "http_client@ opImplCast()", asFUNCTION((angelscript_refcounted_refcast<HTTPSClientSession, HTTPClientSession>)), asCALL_CDECL_OBJFIRST);
+	RegisterHTTPClientSession<nvgt_https_client_session>(engine, "https_client");
+	engine->RegisterObjectMethod("http_client", "https_client@ opCast()", asFUNCTION((angelscript_refcounted_refcast<HTTPClientSession, nvgt_https_client_session>)), asCALL_CDECL_OBJFIRST);
+	engine->RegisterObjectMethod("https_client", "http_client@ opImplCast()", asFUNCTION((angelscript_refcounted_refcast<nvgt_https_client_session, HTTPClientSession>)), asCALL_CDECL_OBJFIRST);
 	RegisterHTTPCredentials(engine);
 	RegisterIPAddress(engine);
 	RegisterFTPClientSession<FTPClientSession>(engine, "ftp_client");

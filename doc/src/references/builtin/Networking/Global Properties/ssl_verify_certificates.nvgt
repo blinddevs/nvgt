@@ -8,7 +8,7 @@
 
 		On Android and iOS the default is false, because those systems do not provide a certificate store the engine can load, so verification there would refuse every server. Setting it to true on those platforms only helps if the program arranges a certificate store of its own.
 
-		The check covers the certificate chain and the host name. Revoked certificates are also refused on Windows, where the system's own TLS implementation performs the check.
+		The check covers the certificate chain and the host name. A wildcard certificate covers exactly one label, so a certificate issued for *.example.com is accepted for game.example.com and refused for a.b.example.com, which is the rule browsers follow. A host given as an IP address is checked against the chain only, because the address stored in a certificate is not readable here. Revoked certificates are also refused on Windows, where the system's own TLS implementation performs the check.
 */
 
 // Example:
