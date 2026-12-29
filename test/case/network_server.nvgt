@@ -40,8 +40,9 @@ void test_network_server() {
 	assert(server_peer != 0, "the server should accept the connection and give it an id");
 	assert(client_connected, "the client should see the connection come up");
 	// Compression changes how packets are sent, so a message has to survive it. The payload repeats
-	// itself and is long enough to be worth compressing, so this exercises the compressor rather than
-	// riding under it.
+	// itself and is 3 KB, which is deliberate: a short message rides under the compressor and arrives even
+	// when the configuration is wrong, which is exactly why this case looked like a flake for three runs.
+	// Do not shrink it. A payload that is not compressed cannot test compression.
 	string compressible = "abc";
 	while (compressible.length() < 2048) compressible += compressible;
 	assert(server.send_reliable(server_peer, compressible, 0), "a compressed reliable send should be accepted");
