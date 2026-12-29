@@ -77,3 +77,18 @@ replace or drop its bundled `bgt_compat.nvgt` and use ours. The conversion pipel
 files it copies, so it can spot a bundled copy by name and leave it out. Renaming the engine's `joystick`
 to dodge this would change the meaning of every script that already uses it, and documenting it alone
 leaves a common case broken.
+
+## A case that fails for the wrong reason hides the next problem
+
+`test/case/pack_type.nvgt` first asserted that `#include "legacy_sound_pool.nvgt"` compiles. It does not, and
+not because of pack: the include calls `sound::set_position`, `sound::set_fx` and `sound::push_memory`, which
+this engine no longer registers. That assertion would have gone red on the first CI run for a reason the branch
+was not about, and the red would have been read as "the pack alias is broken" when the alias works.
+
+So the case asserts the part the branch owns: the pack surface the include needs (construct `pack`, call the
+two methods BGT calls, hand it to `sound::load`). The include's own breakage is written down in
+`legacy-sound-plugin-reconciliation.md` with the exact lines and symbols, and it needs its own fix.
+
+The general shape: when a case covers more than the change under test, its first red says nothing about the
+change. Keep the assertion inside the change's edge, and record what lies outside it where the next person
+will look.
