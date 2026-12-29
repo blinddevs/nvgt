@@ -1,0 +1,39 @@
+// The legacy sound pool include is the pre-0.90.0 sound API kept for projects written against it, and the
+// engine's own release build ships it. It went a long time without compiling: it called sound::set_position,
+// sound::set_fx and sound::push_memory, which the current engine no longer registers, so every project that
+// included it was blocked before its own code ran.
+//
+// Compiling it is done out of process for the same reason the pack case does: a broken include is one failed
+// case carrying the compiler's own message, not a compile error that takes the whole suite down.
+int compile_legacy_snippet(const string&in name, const string&in body, string&out output) {
+	string path = "tmp/" + name + ".nvgt";
+	file f;
+	if (!f.open(path, "w")) {
+		output = "could not write " + path;
+		return -1;
+	}
+	f.write(body);
+	f.close();
+	string[] args = {SCRIPT_EXECUTABLE, "-c", path};
+	process@ p = run(args, PROCESS_WAIT | PROCESS_CAPTURE | PROCESS_STDERR_TO_STDOUT);
+	if (@p == null or !p.valid) {
+		output = "could not start the compiler at " + SCRIPT_EXECUTABLE;
+		return -1;
+	}
+	int code = p.wait();
+	output = p.read();
+	file_delete(path);
+	return code;
+}
+
+void test_legacy_sound_pool() {
+	string output;
+	// The include on its own has to compile: that is the whole claim. It does not say the positioning sounds
+	// right, and nothing here can, because this runs on machines with no audio device.
+	int code = compile_legacy_snippet("legacy_pool_include", "#include \"legacy_sound_pool.nvgt\"\nvoid main() { }\n", output);
+	assert(code == 0, "legacy_sound_pool.nvgt should compile with this build's compiler; it exited " + code + " and said: " + output);
+	// And it has to stay usable from a project: construct the pool and call the methods that reach the code
+	// this include had to change. Compiling that is what would have caught the old breakage one layer earlier.
+	code = compile_legacy_snippet("legacy_pool_use", "#include \"legacy_sound_pool.nvgt\"\nvoid main() {\n\tsound_pool p;\n\tint slot = p.play_2d(\"x\", 0, 0, 1, 0, false);\n\tp.update_listener_2d(1, 1, 0.5);\n\tp.update_sound_2d(slot, 2, 1);\n\tsound_pool q;\n\tq.y_is_elevation = true;\n\tint s3 = q.play_3d(\"x\", 0, 0, 0, 1, 2, 3, 0.0, false);\n\tq.update_listener_3d(0, 0, 0, 0.25);\n\tq.update_sound_3d(s3, 4, 5, 6);\n}\n", output);
+	assert(code == 0, "the legacy sound pool's positioning calls should compile from a project; the compiler exited " + code + " and said: " + output);
+}
