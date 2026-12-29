@@ -1,15 +1,32 @@
-// Tests speaking to a wav file from the old speak_to_file quick test, which only showed an alert. The audio is decoded by an engine without a device, so nothing is played. A machine with no text to speech voices skips this rather than failing, because that is a missing voice rather than a broken engine.
+// Tests speaking to a wav file from the old speak_to_file quick test, which only showed an alert. The audio
+// is decoded by an engine without a device, so nothing is played.
+//
+// Which voice is used matters, and it is why this case never asserted anything on CI. The default voice on
+// a Linux runner comes from speech-dispatcher, which plays through its own daemon and reports that it
+// cannot generate PCM, so speak_to_file returns false there and this case skipped with a message that said
+// only "could not render it to a file". The engine ships a fallback synthesiser that can generate PCM on
+// every platform, and the meaningful assertion is that speaking to a file produces a decodable wav, so the
+// case tries the default voice first and falls back to the synthesiser that can actually do the job. A
+// machine with neither skips, saying which one it tried and what each one said.
 void test_speak_to_file() {
-	tts_voice voice;
-	if (voice.voice_count < 1) {
-		println("speak_to_file skipped, this machine has no text to speech voices");
-		return;
+	tts_voice@ voice = tts_voice();
+	string why;
+	bool rendered = false;
+	if (voice.voice_count > 0) rendered = voice.speak_to_file("tmp/speak_to_file.wav", "This is a test of speaking to a file.");
+	if (!rendered) {
+		why = "the default voice has " + voice.voice_count + " voice(s) and could not render to a file";
+		@voice = tts_voice("fallback");
+		if (voice.voice_count < 1) {
+			println("speak_to_file skipped, no text to speech engine on this machine can generate pcm: " + why + ", and the fallback synthesiser reports no voices");
+			return;
+		}
+		rendered = voice.speak_to_file("tmp/speak_to_file.wav", "This is a test of speaking to a file.");
+		if (!rendered) {
+			println("speak_to_file skipped, no text to speech engine on this machine can generate pcm: " + why + ", and the fallback synthesiser could not render to a file either");
+			return;
+		}
 	}
 	string filename = "tmp/speak_to_file.wav";
-	if (!voice.speak_to_file(filename, "This is a test of speaking to a file.")) {
-		println("speak_to_file skipped, this machine has a voice but could not render it to a file");
-		return;
-	}
 	assert(file_exists(filename), "the wav file should exist after speaking to it");
 	string contents = file_get_contents(filename);
 	assert(contents.length() > 44, "the wav file should hold more than a header, got " + contents.length() + " bytes");
