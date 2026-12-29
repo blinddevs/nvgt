@@ -51,3 +51,16 @@ on the ports hash, the same way `release.yml` does.
 A count measured against a stale git ref is not a count. `git fetch <url>` updates `FETCH_HEAD` and leaves
 `refs/remotes/origin/main` alone, so "123 commits ahead" was measured against a ref hours out of date.
 Refresh the ref, and when reporting a count say what it was measured against.
+
+## Two environment things that look like source errors and are not
+
+Found by building real projects from an archive rather than from our own ports:
+
+- Four projects need `scripting.allow_multiline_strings=1` in their settings, or the compile stops with
+  "Multiline strings are not allowed in this application". The setting is per application, not per script,
+  so a project that came from BGT with multi-line strings needs it in its own settings file.
+- Four projects need `LD_LIBRARY_PATH` pointing at the built libraries plus `nvgt_extra` built, or they fail
+  with "failed to load plugin". The plugins are shared objects the engine dlopens at run time, so a build
+  without them present fails at load and reads like a source problem.
+
+Both are worth checking before rewriting anyone's code.
