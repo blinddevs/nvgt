@@ -54,22 +54,38 @@ alias comes out of `src/pack.cpp` and the name comes from the plugin like every 
 Leaving it in after that would mean two owners for one name, which is how a workaround outlives the reason
 it was made.
 
-## What still blocks the include, separately from pack
+## The include: what was broken, and what it does now
 
-`release/include/legacy_sound_pool.nvgt` does not compile past the sound API it was written against. With the
-`pack` alias in place the pack errors are gone, and the compiler then reports three methods this engine does
-not register:
+`release/include/legacy_sound_pool.nvgt` is the pre-0.90.0 sound API kept for projects written against it. It
+had stopped compiling: it called `sound::set_position`, `sound::set_fx` and `sound::push_memory`, none of which
+the current engine registers. With the `pack` alias in place the pack errors went away and the compiler then
+reported seven errors: `set_position` at lines 128, 132, 134 and 161, `set_fx` at lines 314 and 644, and
+`push_memory` at line 459.
 
-- `sound::set_position`, called at lines 128, 132, 134 and 161
-- `sound::set_fx`, called at lines 314 and 644
-- `sound::push_memory`, called at line 459
+It compiles again. What each of the three became:
 
-Measured locally with the Linux build of a6a98f1 (NVGT 0.90.0-dev, built 29 December 2026): compiling a file
-whose only content is `#include "legacy_sound_pool.nvgt"` reports those errors and nothing about pack. Before
-the alias, the same command stopped at `Identifier 'pack' is not a data type` first, so the pack errors were
-hiding the rest.
+- `set_position(listener x, y, z, sound x, y, z, rotation, pan_step, volume_step)` has no single replacement.
+  The current engine puts a sound in absolute space and leaves pan and volume to the mixer, so the include now
+  has an `apply_position` method that says where the sound is, hands `pan_step` and `volume_step` over as
+  `directional_attenuation_factor` and `rolloff`, and calls `set_position_3d`. That is the block
+  `sound_pool.nvgt` already uses for the same job, not an invention. The four call sites keep their old
+  arguments.
+- `set_fx("$amp:volume:" + amp)` in `set_sounds_amp` maps straight onto `set_volume(amp)`, the current call for
+  the same thing.
+- The `fx` string array in `play_extended` does nothing. Those strings are effect chains for the old fx parser
+  and the current engine has no fx string parser; `sound_pool.nvgt` leaves the same block commented out with
+  the same note. The parameter stays so old calls still compile.
+- `sound_push_memory` is unimplemented. `stream_pcm(memory_buffer<uint8>, sample_rate, channels)` is the
+  current operation of the same kind, but it has no `stream_end` and takes typed frames rather than a string of
+  bytes, so a straight swap would quietly change what the caller asked for. It returns false and says why in
+  the file.
 
-This is not a pack problem and the alias cannot fix it. Bringing the include back means deciding what
-`set_position`, `set_fx` and `push_memory` become in the current sound model, which keeps position, fade,
-effects and streamed PCM as separate calls. That is its own job, and the test in `test/case/pack_type.nvgt`
-asserts only the pack surface the include needs until then.
+Evidence: with the patched include, compiling a file whose only content is the include reports no errors on the
+Linux build of a6a98f1 (NVGT 0.90.0-dev, 29 December 2026). `test/case/legacy_sound_pool.nvgt` keeps it that
+way: one case compiles the include, one compiles a project that builds a pool and calls the positioning
+methods. Nothing here was heard. This machine has no audio device, so the positioning path is compile-verified
+only.
+
+Nothing in the ported-games collection includes this file or calls `sound_push_memory`, `set_sounds_amp` or
+`set_fx`, so the breakage was not blocking a port today. It would have blocked the first project that reached
+for it.
