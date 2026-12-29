@@ -29,6 +29,13 @@
  * - swipe_min_dist is the minimum total travel from the finger's start position before a gesture
  *   counts as a swipe. swipe_segment_threshold is the per-segment travel that triggers swipe
  *   direction detection.
+ * - These fork changes are compile checked and logic tested in test/quick/touch_compiles.nvgt, but
+ *   they have NOT been exercised on touch hardware. Treat them as unverified on a real touchscreen
+ *   until someone with one has tried them.
+ * - Behaviour change: when an interface supports further taps in the chain, a pending single tap
+ *   now resolves after max(tap_max_delay, multi_tap_timeout), which is 600ms by default where it
+ *   used to be 250ms. Games that expect the old latency should set tap_max_delay to 250 and
+ *   multi_tap_timeout to 250.
  */
 
 array<touch_gesture_manager@>@ _g_active_touch_managers = null;

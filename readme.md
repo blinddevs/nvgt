@@ -40,3 +40,8 @@ Separate documentation is provided [in the building NVGT for android document](h
 
 ## Contributing
 Contributions to NVGT are extremely welcome and are what help the project grow. Please view the [contribution guidelines](.github/CONTRIBUTING.md) before you contribute.
+
+## Notes for this fork (blinddevs/nvgt)
+- The compiler no longer aborts when the null literal is indexed; it reports "Cannot index a null literal" with the usual file, line and column (reported upstream as samtupy/nvgt#513). The change is a patch on the pinned angelscript dependency (`vcpkg/ports/angelscript/fix-null-index-crash.patch`), so it applies to builds that compile angelscript from source, which the release workflow does. The `windows build` check workflow downloads prebuilt dependency libraries, so that check does not exercise the patch.
+- `release/include/touch.nvgt` no longer drops input when a host does not call `monitor()`, releases held keys when interfaces are dropped, and honours `multi_tap_timeout` and `swipe_min_dist`. These changes are compile checked and logic tested (`test/quick/touch_compiles.nvgt`), but a device check on real touch hardware is still outstanding.
+- Behaviour change in `touch.nvgt`: a pending single tap now resolves after `max(tap_max_delay, multi_tap_timeout)`, 600ms by default where it used to be 250ms. Set both fields to 250 to keep the old latency.
