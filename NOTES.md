@@ -1,0 +1,53 @@
+# Notes for whoever works on this repository next
+
+Short, earned rules. Each one cost something to learn, and each is here because it was got wrong at least
+once. Add to this file rather than to a commit message nobody will read again.
+
+## A passing count is only evidence when you can name what the case asserted
+
+Three times in one night, something reported success without checking whether the thing had happened:
+
+- The Linux test step was marked `continue-on-error`, so a suite that crashed the runner still showed a
+  green step. The log said "Aborted (core dumped)" and the check run said success.
+- The Linux build job uploaded an artifact whose build step had been skipped, because package and upload
+  were both `if: always()`. A green upload with an empty tarball in it.
+- `test_speak_to_file` called `speak_to_file` on the default voice, got false, printed a line and returned.
+  The runner counts a case that returns without throwing as passed, so it sat inside the passing count for
+  its whole life while asserting nothing at all.
+
+The rule: when a case can return early, either make the early return a skip with a message that says what
+was missing, or make it throw. Returning quietly is how a test becomes decoration. The same goes for
+workflow steps: a step whose command cannot fail is not a check, and a step that is allowed to fail is not a
+gate.
+
+## Ask the thing that can do the job, and say what you asked
+
+`test_speak_to_file` failed on every platform because the default voice on a Linux runner comes from
+speech-dispatcher, which plays through its own daemon and reports it cannot generate PCM at all. The
+engine's own fallback synthesiser generates 125 KB of PCM on the same machine. The case now tries the
+default voice, falls back to the synthesiser that can generate PCM, and asserts the wav it produces.
+
+Before widening a skip, check whether the capability exists somewhere else in the engine. And when a case
+does skip, the message should name what was tried and what each attempt said, not just that it did not work.
+
+## A test that can kill the runner reports nothing
+
+`test_null_index_reports_error` used to compile a crashing snippet in the runner's own process. On a
+compiler without the fix that took the whole suite down: no case name, no summary, just a crash code, and
+on Linux a green step because of the point above. It now writes the snippet to `tmp/` and runs the compiler
+as a subprocess, asserting on its exit code and its own message. A crash then fails one case, by name, with
+the compiler's death in the message, and the rest of the suite still runs.
+
+## What CI builds is part of what CI tests
+
+The null-index fix lives in `vcpkg/ports/angelscript/fix-null-index-crash.patch`, which only applies when
+angelscript is built from source. The build-check workflows downloaded the prebuilt dependency package, so
+they tested a compiler that could not pass the test for that fix, and the gate was red for a reason nobody
+could see from the failure. Both workflows now build the dependencies from this repository's ports, cached
+on the ports hash, the same way `release.yml` does.
+
+## Numbers need a reference point
+
+A count measured against a stale git ref is not a count. `git fetch <url>` updates `FETCH_HEAD` and leaves
+`refs/remotes/origin/main` alone, so "123 commits ahead" was measured against a ref hours out of date.
+Refresh the ref, and when reporting a count say what it was measured against.
