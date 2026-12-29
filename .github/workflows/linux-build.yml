@@ -32,6 +32,35 @@ jobs:
       uses: actions/checkout@v5
       with:
         submodules: true
+    # Dependencies built from this repository's own ports, not the prebuilt package from nvgt.dev. The
+    # ports carry patches to the vendored libraries, and the angelscript null-index fix is one of them, so a
+    # build against the prebuilt package cannot pass the test for that fix: the compiler it contains still
+    # dies on a null index. Cached on the ports and triplets hash, the same way release.yml keys it, so the
+    # cost is the first run after the ports change rather than every push.
+    - name: restore dependencies
+      id: deps_cache
+      uses: actions/cache/restore@v4
+      with:
+        path: lindev
+        key: lindev-${{ hashFiles('vcpkg/ports/**', 'vcpkg/triplets/**', 'vcpkg/*.json', '.git/modules/vcpkg/bin/HEAD') }}
+    - name: build dependencies from the repository's ports
+      id: deps
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg_archives
+      run: |
+        sudo apt update
+        # Exactly the release job's list: libspeechd needs autoconf, autoconf-archive, automake and libtool,
+        # and leaving them out fails the dependency build at that port.
+        sudo apt install -y build-essential libtool mesa-common-dev libxext-dev libxcursor-dev ladspa-sdk libxcomposite-dev libsystemd-dev autoconf libxxf86vm-dev libgl1-mesa-dev libxinerama-dev libx11-dev libltdl-dev libgtk-4-dev libglib2.0-dev libspeechd-dev libudev-dev linux-libc-dev libxrandr-dev libxrender-dev libwayland-dev pkg-config xorg-dev libglu1-mesa-dev libxft-dev libgsasl-dev clang g++-12 python3-jinja2 zip gcc-aarch64-linux-gnu g++-aarch64-linux-gnu autoconf autoconf-archive automake libtool
+        python3 vcpkg/build_dependencies.py --archive
+    - name: save dependencies
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: lindev
+        key: ${{ steps.deps_cache.outputs.cache-primary-key }}
     - name: generate build config
       run: python3 build/nvgt_config_gen.py
     - name: build
@@ -42,10 +71,6 @@ jobs:
       run: |
         if [ ! -f release/nvgt ]; then echo "build did not produce release/nvgt" >&2; exit 1; fi
         ls -l release
-    # continue-on-error, not a swallowed exit status: the step may fail without blocking the artifact,
-    # but the log has to show the real result. A step whose command ends in "|| echo" can never look
-    # red, which manufactures confidence instead of reporting it. The windows job is the gate until
-    # this has run green twice.
     # Not continue-on-error: a suite that crashes or fails has to make this job red. It used to be allowed
     # to fail, which meant a crashed suite and a green step looked the same from the outside.
     - name: run the engine's test suite
@@ -54,10 +79,13 @@ jobs:
     # every consuming workflow would have to remember to chmod +x the compiler before it could run it.
     # tar keeps the mode, and one file is easier to fetch than a tree.
     - name: package the build as a tarball
+      id: package
       if: always()
-      run: tar -czf "nvgt-linux-${{ github.sha }}.tar.gz" -C release .
+      run: |
+        if [ ! -f release/nvgt ]; then echo "there is no engine to package, so this job has nothing to publish" >&2; exit 1; fi
+        tar -czf "nvgt-linux-${{ github.sha }}.tar.gz" -C release .
     - name: upload build
-      if: always()
+      if: always() && steps.package.outcome == 'success'
       uses: actions/upload-artifact@v7
       with:
         name: nvgt-linux-${{ github.sha }}
