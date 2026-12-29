@@ -1,0 +1,54 @@
+name: windows build
+
+# Compiles NVGT for Windows on GitHub's Windows runner, which is the platform
+# the toolkit ships on. Dependency libraries are the prebuilt ones the build
+# downloads from nvgt.dev by default (scons deps=download), so this job
+# compiles the engine, the plugins and the stubs and nothing else. The
+# configuration header is generated per run by build/nvgt_config_gen.py, the
+# same way the release workflow does it, so no generated file is committed.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths-ignore:
+      - "web/**"
+      - "doc/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows_build:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+    - name: checkout
+      uses: actions/checkout@v5
+      with:
+        submodules: true
+    - name: set up cmake
+      uses: jwlawson/actions-setup-cmake@v2
+      with:
+        cmake-version: '4.0.1'
+    - name: install build tools
+      run: |
+        pip install scons
+        choco install -y upx
+    - name: generate build config
+      run: python build/nvgt_config_gen.py
+    - name: build
+      run: scons -s no_upx=0
+    - name: verify the build produced the engine
+      shell: pwsh
+      run: |
+        if (!(Test-Path release/nvgt.exe)) { throw "build did not produce release/nvgt.exe" }
+        Get-ChildItem release | Select-Object Name, Length | Format-Table
+    - name: upload build
+      uses: actions/upload-artifact@v7
+      with:
+        name: nvgt-windows-${{ github.sha }}
+        path: release
+        retention-days: 3
+        if-no-files-found: error
