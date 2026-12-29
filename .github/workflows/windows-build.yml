@@ -45,6 +45,36 @@ jobs:
       run: |
         if (!(Test-Path release/nvgt.exe)) { throw "build did not produce release/nvgt.exe" }
         Get-ChildItem release | Select-Object Name, Length | Format-Table
+    - name: check certificate verification in the built engine
+      shell: pwsh
+      run: |
+        @'
+        // Checks that the engine refuses the bad certificates and still reaches the good ones.
+        void main() {
+        	string[] bad = {"https://expired.badssl.com/", "https://self-signed.badssl.com/", "https://untrusted-root.badssl.com/", "https://revoked.badssl.com/", "https://wrong.host.badssl.com/"};
+        	string[] good = {"https://badssl.com/", "https://nvgt.dev/", "https://api.github.com/"};
+        	for (uint i = 0; i < bad.length(); i++) {
+        		string page = url_get(bad[i]);
+        		if (page.length() > 0) println("FAIL " + bad[i] + " was accepted, " + page.length() + " bytes");
+        		else println("ok " + bad[i] + " refused");
+        	}
+        	for (uint i = 0; i < good.length(); i++) {
+        		string page = url_get(good[i]);
+        		if (page.length() == 0) println("FAIL " + good[i] + " was refused");
+        		else println("ok " + good[i] + " " + page.length() + " bytes");
+        	}
+        	ssl_verify_certificates = false;
+        	string page = url_get("https://self-signed.badssl.com/");
+        	if (page.length() == 0) println("FAIL the switch did not turn verification off");
+        	else println("ok the switch let the self signed server through");
+        	ssl_verify_certificates = true;
+        }
+        '@ | Set-Content -Encoding utf8 certtest.nvgt
+        $out = & ./release/nvgt.exe certtest.nvgt 2>&1
+        $out | ForEach-Object { Write-Output $_ }
+        if ($LASTEXITCODE -ne 0) { throw "the engine exited with $LASTEXITCODE" }
+        if ($out -match "FAIL") { throw "certificate verification did not behave as expected" }
+
     - name: upload build
       uses: actions/upload-artifact@v7
       with:
