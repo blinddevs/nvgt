@@ -36,7 +36,7 @@ void test_http_response_packet() {
 	in_stream.write("HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\nnot found");
 	in_stream.seek(0);
 	http_response parsed(HTTP_OK, "OK");
-	assert(parsed.read(in), "a raw response should parse from a datastream");
+	assert(parsed.read(in_stream), "a raw response should parse from a datastream");
 	assert(parsed.status == HTTP_NOT_FOUND, "the parsed status should be 404");
 	assert(parsed.reason == "Not Found", "the parsed reason should be kept, got [" + parsed.reason + "]");
 	assert(parsed.content_type == "text/plain", "the parsed content type should be kept, got [" + parsed.content_type + "]");
