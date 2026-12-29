@@ -25,6 +25,12 @@
  *     memory the parameters name;
  *   - the parameters travel inside the hash string, so verification needs nothing but the string and
  *     the password, and raising the cost later leaves old hashes verifiable instead of invalid.
+ *
+ * password_derive() is the exception to all of that: it is for a
+ * challenge-response protocol, where the server sends a salt and both ends must compute the same
+ * value from the password. It returns that value instead of a hash string, which is exactly why its
+ * result must never be stored - storing it would store a password-equivalent. Anything kept in an
+ * accounts file goes through password_hash() and password_verify().
  */
 
 #include <cstdint>
@@ -42,6 +48,9 @@ std::string random_bytes(asUINT len);
 
 namespace {
 	const asUINT password_salt_bytes = 16;
+	// A salt supplied by a caller is not ours to choose, so it only has to be a plausible size.
+	const asUINT password_min_caller_salt_bytes = 8;
+	const asUINT password_max_caller_salt_bytes = 1024;
 	const asUINT password_hash_bytes = 32;
 	// The defaults are the minimum the OWASP password storage guidance gives for Argon2id: 19 MiB of
 	// memory, two passes, one lane. They cost what is written in the reference documentation; see
@@ -110,12 +119,25 @@ namespace {
 		if (iterations == 0) iterations = password_default_iterations;
 		if (parallelism == 0) parallelism = password_default_parallelism;
 	}
+
+	// Fills in the defaults and reports whether the result is a cost this build will run. Argon2 needs
+	// at least eight blocks of memory per lane.
+	bool parameters_usable(asUINT& memory_kib, asUINT& iterations, asUINT& parallelism) {
+		apply_defaults(memory_kib, iterations, parallelism);
+		if (parallelism > password_max_parallelism || iterations > password_max_iterations || memory_kib > password_max_memory_kib) return false;
+		return memory_kib >= 8 * parallelism;
+	}
+
+	// The tag itself: the same bytes argon2id_hash_encoded() would encode, with a salt the caller chose.
+	std::string derive_tag(const std::string& password, const std::string& salt, asUINT memory_kib, asUINT iterations, asUINT parallelism) {
+		std::vector<uint8_t> tag(password_hash_bytes);
+		if (argon2id_hash_raw(iterations, memory_kib, parallelism, password.data(), password.length(), salt.data(), salt.length(), tag.data(), tag.size()) != ARGON2_OK) return "";
+		return std::string((const char*)tag.data(), tag.size());
+	}
 }
 
 std::string password_hash(const std::string& password, asUINT memory_kib, asUINT iterations, asUINT parallelism) {
-	apply_defaults(memory_kib, iterations, parallelism);
-	if (parallelism > password_max_parallelism || iterations > password_max_iterations || memory_kib > password_max_memory_kib) return "";
-	if (memory_kib < 8 * parallelism) return "";
+	if (!parameters_usable(memory_kib, iterations, parallelism)) return "";
 	std::string salt = random_bytes(password_salt_bytes);
 	if (salt.length() != password_salt_bytes) return "";
 	size_t encoded_length = argon2_encodedlen(iterations, memory_kib, parallelism, password_salt_bytes, password_hash_bytes, Argon2_id);
@@ -141,8 +163,15 @@ bool password_needs_rehash(const std::string& encoded_hash, asUINT memory_kib, a
 	return stored_memory < memory_kib || stored_iterations < iterations || stored_parallelism < parallelism;
 }
 
+std::string password_derive(const std::string& password, const std::string& salt, asUINT memory_kib, asUINT iterations, asUINT parallelism) {
+	if (salt.length() < password_min_caller_salt_bytes || salt.length() > password_max_caller_salt_bytes) return "";
+	if (!parameters_usable(memory_kib, iterations, parallelism)) return "";
+	return derive_tag(password, salt, memory_kib, iterations, parallelism);
+}
+
 void RegisterScriptPassword(asIScriptEngine* engine) {
 	engine->RegisterGlobalFunction(_O("string password_hash(const string&in password, uint memory_kib = 19456, uint iterations = 2, uint parallelism = 1)"), asFUNCTION(password_hash), asCALL_CDECL);
 	engine->RegisterGlobalFunction(_O("bool password_verify(const string&in password, const string&in encoded_hash)"), asFUNCTION(password_verify), asCALL_CDECL);
 	engine->RegisterGlobalFunction(_O("bool password_needs_rehash(const string&in encoded_hash, uint memory_kib = 19456, uint iterations = 2, uint parallelism = 1)"), asFUNCTION(password_needs_rehash), asCALL_CDECL);
+	engine->RegisterGlobalFunction(_O("string password_derive(const string&in password, const string&in salt, uint memory_kib = 19456, uint iterations = 2, uint parallelism = 1)"), asFUNCTION(password_derive), asCALL_CDECL);
 }

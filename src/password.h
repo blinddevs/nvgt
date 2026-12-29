@@ -26,6 +26,13 @@ bool password_verify(const std::string& password, const std::string& encoded_has
 // True when encoded_hash was not produced by password_hash() or was made with parameters below the
 // ones asked for, which is the signal to rehash the password next time it is supplied. An
 // unreadable string counts as needing a rehash.
+// For challenge-response protocols, where both ends must arrive at the same value from the password
+// and a salt the server sends. Returns the raw 32 byte tag, not a hash string, and is deterministic
+// for the same password, salt and parameters. This is not the storage path: its result must never be
+// stored, because it is the value the two ends prove knowledge of rather than a hash of the password.
+// Use password_hash() and password_verify() for anything kept in an accounts file.
+std::string password_derive(const std::string& password, const std::string& salt, asUINT memory_kib = 0, asUINT iterations = 0, asUINT parallelism = 0);
+
 bool password_needs_rehash(const std::string& encoded_hash, asUINT memory_kib = 0, asUINT iterations = 0, asUINT parallelism = 0);
 
 void RegisterScriptPassword(asIScriptEngine* engine);
