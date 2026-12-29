@@ -7,6 +7,10 @@ Import("env")
 #env.Append(CPPDEFINES = ["WDL_ALLOW_UNSIGNED_DEFAULT_CHAR"])
 
 sources = ["entities.cpp", "ma_reverb_node.c", "micropather.cpp", "miniaudio_libopus.c", "miniaudio_libvorbis.c", "miniaudio_wdl_resampler.cpp", "monocypher.c", "resample.cpp", "rng_get_bytes.c", "singleheader.cpp", "sonic.c", "uncompr.c", "tonar.c"]
+# Argon2id password hashing, vendored in dep/argon2 (see dep/argon2/README.md). Its sources include
+# each other by bare name, so the two argon2 include directories are added to the compile of this
+# library only rather than to the whole build.
+argon2_sources = ["argon2/src/argon2.c", "argon2/src/core.c", "argon2/src/encoding.c", "argon2/src/ref.c", "argon2/src/thread.c", "argon2/src/blake2/blake2b.c"]
 if env["NVGT_TARGET"] == "windows":
 	sources += ["InputBox.cpp", "sapibridge.c", "vs_version.cpp", "windows_process_watcher.cpp"]
-env.StaticLibrary("#build/lib/deps", sources, CPPDEFINES = list(env["CPPDEFINES"]) + ["_LIB"])
+env.StaticLibrary("#build/lib/deps", sources + argon2_sources, CPPDEFINES = list(env["CPPDEFINES"]) + ["_LIB"], CPPPATH = list(env["CPPPATH"]) + ["#dep/argon2/include", "#dep/argon2/src"])
