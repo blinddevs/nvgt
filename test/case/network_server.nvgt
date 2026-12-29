@@ -55,9 +55,13 @@ void test_network_server() {
 	assert(server.get_peer_average_round_trip_time(server_peer) < 60000, "the server should report a plausible round trip time");
 	// Disconnecting from the server side has to reach the client as well.
 	assert(server.disconnect_peer(server_peer), "the server should be able to drop a peer");
+	// disconnect_peer is enet_peer_disconnect, which queues the disconnect and leaves it to the next
+	// service of that host to send it, and network.request() is the only thing that services a host. So
+	// the disconnecting side has to keep being serviced too, or the other end never hears anything.
 	bool disconnected = false;
 	timer goodbye;
 	while (goodbye.elapsed < 10000 and !disconnected) {
+		server.request(1);
 		const network_event@ e = client.request(5);
 		if (e.type == event_disconnect) disconnected = true;
 	}

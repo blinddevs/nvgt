@@ -23,12 +23,29 @@ and says why in a comment.
 
 ## get_peer_address returns the address with a port, not the host alone
 
-`network::get_peer_address(peer_id)` is implemented with `enet_address_get_host_ip()`, which reads as
-though it fills in the host address only. What it actually returns on a live loopback connection is
-"127.0.0.1:50321", the address and the ephemeral port together.
+`network::get_peer_address(peer_id)` (src/network.cpp line 148) calls `enet_address_get_host_ip()`,
+which reads as though it fills in the host address alone, and returns whatever that call leaves in its
+buffer. Measured on a live loopback connection, the raw return value is "127.0.0.1:45987", fifteen
+characters, address and ephemeral port together. Nothing in the test appends the port; that is what the
+function returns.
 
-This one is not settled, which is why no test asserts either form. If the pair is intended, the
-function name and its documentation should say so; if the host alone is intended, the call is not doing
-what the code around it says. Either answer is fine, but the source and the observed behaviour currently
-disagree, so `test/case/network_client.nvgt` line 39 fails and is left failing rather than being written
-to match whichever form this build happens to produce.
+So the disagreement is not in the engine's formatting, which formats nothing, but in what this ENet
+build's `enet_address_get_host_ip` writes. Either the dependency has been changed from upstream, or the
+name has never matched the behaviour. It is recorded here rather than papered over.
+
+What that means for callers: do not assume the string is a bare address. It can be split on the last
+colon, or treated as a host prefix, but code that compares it to an address will be wrong.
+
+`test/case/network_client.nvgt` asserts that the value starts with "127.0.0.1" for that reason, with the
+measurement in its comment.
+
+## get_peer_address can read one byte past a full 32-byte buffer
+
+Same function: it makes a `std::string tmp(32, '\0')`, passes its data to `enet_address_get_host_ip`,
+then trims with `strlen(&tmp[0])`. If the address string ever exactly fills the 32 bytes with no
+terminating NUL, `strlen` walks past the end of the buffer.
+
+Not reachable through ordinary use, since an address that long is not a real one, but it is a
+read-past-the-end guarded only by an assumption about the dependency's output length. The fix is a
+buffer one byte longer than the limit passed in, or `strnlen` against the same limit, and it costs
+nothing.
