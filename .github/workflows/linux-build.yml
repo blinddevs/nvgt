@@ -51,7 +51,9 @@ jobs:
         VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg_archives
       run: |
         sudo apt update
-        sudo apt install -y build-essential libtool mesa-common-dev libxext-dev libxcursor-dev ladspa-sdk libxcomposite-dev libsystemd-dev autoconf libxxf86vm-dev libgl1-mesa-dev libxinerama-dev libx11-dev libltdl-dev libgtk-4-dev libglib2.0-dev libspeechd-dev libudev-dev linux-libc-dev libxrandr-dev libxrender-dev libwayland-dev pkg-config xorg-dev libglu1-mesa-dev libxft-dev libgsasl-dev clang g++-12 python3-jinja2 zip
+        # Exactly the release job's list: libspeechd needs autoconf, autoconf-archive, automake and libtool,
+        # and leaving them out fails the dependency build at that port.
+        sudo apt install -y build-essential libtool mesa-common-dev libxext-dev libxcursor-dev ladspa-sdk libxcomposite-dev libsystemd-dev autoconf libxxf86vm-dev libgl1-mesa-dev libxinerama-dev libx11-dev libltdl-dev libgtk-4-dev libglib2.0-dev libspeechd-dev libudev-dev linux-libc-dev libxrandr-dev libxrender-dev libwayland-dev pkg-config xorg-dev libglu1-mesa-dev libxft-dev libgsasl-dev clang g++-12 python3-jinja2 zip gcc-aarch64-linux-gnu g++-aarch64-linux-gnu autoconf autoconf-archive automake libtool
         python3 vcpkg/build_dependencies.py --archive
     - name: save dependencies
       if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
@@ -77,10 +79,13 @@ jobs:
     # every consuming workflow would have to remember to chmod +x the compiler before it could run it.
     # tar keeps the mode, and one file is easier to fetch than a tree.
     - name: package the build as a tarball
+      id: package
       if: always()
-      run: tar -czf "nvgt-linux-${{ github.sha }}.tar.gz" -C release .
+      run: |
+        if [ ! -f release/nvgt ]; then echo "there is no engine to package, so this job has nothing to publish" >&2; exit 1; fi
+        tar -czf "nvgt-linux-${{ github.sha }}.tar.gz" -C release .
     - name: upload build
-      if: always()
+      if: always() && steps.package.outcome == 'success'
       uses: actions/upload-artifact@v7
       with:
         name: nvgt-linux-${{ github.sha }}
