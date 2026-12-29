@@ -53,3 +53,23 @@ that would otherwise provide it. That alias is a stopgap: when the plugin reconc
 alias comes out of `src/pack.cpp` and the name comes from the plugin like every other BGT sound name.
 Leaving it in after that would mean two owners for one name, which is how a workaround outlives the reason
 it was made.
+
+## What still blocks the include, separately from pack
+
+`release/include/legacy_sound_pool.nvgt` does not compile past the sound API it was written against. With the
+`pack` alias in place the pack errors are gone, and the compiler then reports three methods this engine does
+not register:
+
+- `sound::set_position`, called at lines 128, 132, 134 and 161
+- `sound::set_fx`, called at lines 314 and 644
+- `sound::push_memory`, called at line 459
+
+Measured locally with the Linux build of a6a98f1 (NVGT 0.90.0-dev, built 29 December 2026): compiling a file
+whose only content is `#include "legacy_sound_pool.nvgt"` reports those errors and nothing about pack. Before
+the alias, the same command stopped at `Identifier 'pack' is not a data type` first, so the pack errors were
+hiding the rest.
+
+This is not a pack problem and the alias cannot fix it. Bringing the include back means deciding what
+`set_position`, `set_fx` and `push_memory` become in the current sound model, which keeps position, fade,
+effects and streamed PCM as separate calls. That is its own job, and the test in `test/case/pack_type.nvgt`
+asserts only the pack surface the include needs until then.
