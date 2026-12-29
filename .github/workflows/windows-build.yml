@@ -99,6 +99,14 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw "the engine exited with $LASTEXITCODE" }
         if ($out -match "FAIL") { throw "password hashing did not behave as expected" }
 
+    - name: run the engine's test suite
+      shell: pwsh
+      run: |
+        $out = & ./release/nvgt.exe test/tests.nvgt 2>&1
+        $out | ForEach-Object { Write-Output $_ }
+        if ($LASTEXITCODE -ne 0) { throw "the test suite exited with $LASTEXITCODE" }
+        if (-not ($out -match "tests passed successfully")) { throw "the test runner did not report a passing run" }
+
     - name: upload build
       uses: actions/upload-artifact@v7
       with:

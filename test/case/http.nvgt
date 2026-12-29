@@ -1,0 +1,53 @@
+// Tests the high level http class against a closed port on 127.0.0.1 only. The engine has no TCP server class, so a real transfer would need a host outside this process; these assert what can be checked locally instead, and nothing here touches the internet.
+void test_http_request_to_closed_port() {
+	http h;
+	h.connect_timeout = 1000;
+	h.max_retries = 1;
+	h.retry_delay = 0;
+	// complete means nothing is in flight, not that a request finished: is_complete() in src/internet.cpp
+	// returns !worker.isRunning(), so an object that has never made a request reports complete.
+	assert(h.complete, "a fresh http object has nothing in flight, so it reports complete");
+	assert(h.status_code == 0, "a fresh http object has no status code");
+	// Nothing listens on port 1, so this has to fail without hanging or throwing.
+	assert(h.get("http://127.0.0.1:1/"), "a request to a closed local port should still start");
+	h.wait();
+	assert(h.complete, "the request should complete even though it failed");
+	assert(!h.running, "a completed request should not still be running");
+	assert(h.status_code == 0, "a request that never reached a server should have no status code, got " + h.status_code);
+	assert(h.response_body.empty(), "a failed request should have no body");
+	assert(h.progress == 0, "a failed request should have made no progress, got " + h.progress);
+	// The object has to be usable again afterwards.
+	assert(h.post("http://127.0.0.1:1/", "some body"), "a post to a closed local port should still start");
+	h.wait();
+	assert(h.complete and h.status_code == 0, "the post should fail the same way, got " + h.status_code);
+	assert(h.head("http://127.0.0.1:1/"), "a head request to a closed local port should still start");
+	h.wait();
+	assert(h.status_code == 0, "the head request should fail the same way, got " + h.status_code);
+}
+
+void test_http_url_and_settings() {
+	http h;
+	assert(h.max_retries == 10, "the default retry count should be 10, got " + h.max_retries);
+	assert(h.retry_delay == 0, "the default retry delay should be 0, got " + h.retry_delay);
+	assert(h.connect_timeout == 30000, "the default connect timeout should be 30000, got " + h.connect_timeout);
+	assert(!h.keepalive, "keepalive should be off by default");
+	// The url is parsed when a request starts, which is where the old quick test took its file name from.
+	assert(h.get("http://127.0.0.1:1/a/b/c.txt"), "the request should start");
+	assert(h.url.path == "/a/b/c.txt", "the path should be parsed out of the url, got [" + h.url.path + "]");
+	string[]@ segments = h.url.get_path_segments();
+	assert(segments.length() == 3, "the path should have three segments, got " + segments.length());
+	assert(segments[0] == "a" and segments[2] == "c.txt", "the path segments should be a, b and c.txt, got [" + segments[0] + "], [" + segments[1] + "], [" + segments[2] + "]");
+	h.wait();
+	assert(h.status_code == 0, "the request to the closed port should have failed");
+	// Settings survive a request, and only reset(true) puts them back.
+	h.max_retries = 3;
+	h.retry_delay = 1;
+	assert(h.get("http://127.0.0.1:1/"), "a second request should start");
+	h.wait();
+	assert(h.max_retries == 3 and h.retry_delay == 1, "the settings should survive the request");
+	h.reset(true);
+	assert(h.max_retries == 10 and h.retry_delay == 0 and h.connect_timeout == 30000, "reset(true) should restore the defaults");
+	assert(h.status_code == 0 and h.response_body.empty(), "reset should clear the response");
+	// A scheme other than http or https is refused before anything is attempted.
+	assert(!h.get("ftp://127.0.0.1/x"), "a scheme other than http or https should be refused");
+}

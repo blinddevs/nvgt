@@ -1,5 +1,7 @@
 /* crypto.cpp - encryption and decryption functions code
  * Warning, the author of this code is not an expert on encryption. While the functions here will protect your data, they have by no means been battletested by a cryptography expert and/or they may not follow standards perfectly. Please feel free to report any vulnerabilities.
+ * Known weaknesses are written up in crypto-weaknesses.md at the top of the repository, including the
+ * deterministic AES initialisation vector in string_aes_encrypt(). Read that before relying on these.
  *
  * NVGT - NonVisual Gaming Toolkit
  * Copyright (c) 2022-2025 Sam Tupy

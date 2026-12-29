@@ -1,0 +1,65 @@
+name: linux build
+
+# Compiles NVGT for Linux on GitHub's Ubuntu runner and publishes the built
+# engine as a downloadable artifact, so a script project can be tested against a
+# real binary of main instead of a stand-in. The engine's test suite runs here as
+# well, but the Windows workflow is the gate: a Linux runner is headless, so a
+# case that needs a clipboard, a window or a voice reports what this machine
+# cannot do rather than blocking the artifact.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths-ignore:
+      - "web/**"
+      - "doc/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux_build:
+    # Pinned, not ubuntu-latest. The binary is dynamically linked against this image's system
+    # libraries, and ICU is the one that bites: 22.04 ships libicuuc.so.70, 24.04 ships ICU 74, and the
+    # engine will not start against the wrong soname. Moving this line means rebuilding and testing the
+    # artifact on the new image, not just changing the label.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+    - name: checkout
+      uses: actions/checkout@v5
+      with:
+        submodules: true
+    - name: generate build config
+      run: python3 build/nvgt_config_gen.py
+    - name: build
+      run: |
+        chmod +x build/build_linux.sh
+        ./build/build_linux.sh ci
+    - name: verify the build produced the engine
+      run: |
+        if [ ! -f release/nvgt ]; then echo "build did not produce release/nvgt" >&2; exit 1; fi
+        ls -l release
+    # continue-on-error, not a swallowed exit status: the step may fail without blocking the artifact,
+    # but the log has to show the real result. A step whose command ends in "|| echo" can never look
+    # red, which manufactures confidence instead of reporting it. The windows job is the gate until
+    # this has run green twice.
+    - name: run the engine's test suite
+      continue-on-error: true
+      run: ./release/nvgt test/tests.nvgt
+    # A tarball rather than the bare directory: an artifact made of files loses the executable bit, so
+    # every consuming workflow would have to remember to chmod +x the compiler before it could run it.
+    # tar keeps the mode, and one file is easier to fetch than a tree.
+    - name: package the build as a tarball
+      if: always()
+      run: tar -czf "nvgt-linux-${{ github.sha }}.tar.gz" -C release .
+    - name: upload build
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: nvgt-linux-${{ github.sha }}
+        path: nvgt-linux-${{ github.sha }}.tar.gz
+        retention-days: 7
+        if-no-files-found: warn
