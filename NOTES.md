@@ -64,3 +64,16 @@ Found by building real projects from an archive rather than from our own ports:
   without them present fails at load and reads like a source problem.
 
 Both are worth checking before rewriting anyone's code.
+
+## A project that carries its own bgt_compat.nvgt is a packaging problem
+
+Old BGT projects often ship their own copy of `bgt_compat.nvgt`, and that copy declares things the engine
+now provides itself: `pi` as a global, `joystick` as a class. The compile then fails inside the project's
+own copy with "Name conflict. 'joystick' is an extended data type" or the pi conflict above, which reads
+like the project's source is wrong.
+
+The rule is at intake, not in the engine and not in a note to the next reader: when a project is brought in,
+replace or drop its bundled `bgt_compat.nvgt` and use ours. The conversion pipeline already knows which
+files it copies, so it can spot a bundled copy by name and leave it out. Renaming the engine's `joystick`
+to dodge this would change the meaning of every script that already uses it, and documenting it alone
+leaves a common case broken.
