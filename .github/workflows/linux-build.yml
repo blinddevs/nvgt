@@ -46,8 +46,9 @@ jobs:
     # but the log has to show the real result. A step whose command ends in "|| echo" can never look
     # red, which manufactures confidence instead of reporting it. The windows job is the gate until
     # this has run green twice.
+    # Not continue-on-error: a suite that crashes or fails has to make this job red. It used to be allowed
+    # to fail, which meant a crashed suite and a green step looked the same from the outside.
     - name: run the engine's test suite
-      continue-on-error: true
       run: ./release/nvgt test/tests.nvgt
     # A tarball rather than the bare directory: an artifact made of files loses the executable bit, so
     # every consuming workflow would have to remember to chmod +x the compiler before it could run it.

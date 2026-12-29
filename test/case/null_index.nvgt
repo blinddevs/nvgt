@@ -2,31 +2,60 @@
  * samtupy/nvgt#513, fixed in this fork).
  *
  * Indexing the null literal used to pass the "is this an object?" test, fall through to the opIndex
- * lookup with a null object type, and die there: an assertion in a debug build, a null dereference
- * at address 0xa8 in a release build. Either way the whole compile died with no diagnostic and the
- * rest of the error list was lost. The compiler must report an ordinary error instead, and it must
- * still accept indexing a real array.
+ * lookup with a null object type, and die there: an assertion in a debug build, a null dereference at
+ * address 0xa8 in a release build. Either way the compile died with no diagnostic and the rest of the
+ * error list was lost. The compiler must report an ordinary error instead, and it must still accept
+ * indexing a real array.
  *
- * Before the fix this case crashes the test runner (SIGABRT in a debug build, SIGSEGV in a release
- * build) rather than failing an assertion, which is the failure signal for this test.
+ * The compiler is run as a subprocess rather than asked to compile inside this process, and that is part
+ * of what this case tests. A compiler without the fix does not report an error, it dies, and in process it
+ * takes the whole suite with it: the runner vanishes, no case name is printed, and the run leaves a crash
+ * code instead of a result. Out of process the worst outcome is one failed case whose message carries the
+ * compiler's own exit code and output, and the rest of the suite carries on.
  */
+int compile_null_snippet(const string&in name, const string&in body, string&out output) {
+	string path = "tmp/" + name + ".nvgt";
+	file f;
+	if (!f.open(path, "w")) {
+		output = "could not write " + path;
+		return -1;
+	}
+	f.write(body);
+	f.close();
+	string[] args = {SCRIPT_EXECUTABLE, "-c", path};
+	process@ p = run(args, PROCESS_WAIT | PROCESS_CAPTURE | PROCESS_STDERR_TO_STDOUT);
+	if (@p == null or !p.valid) {
+		output = "could not start the compiler at " + SCRIPT_EXECUTABLE;
+		return -1;
+	}
+	int code = p.wait();
+	output = p.read();
+	return code;
+}
+
 void test_null_index_reports_error() {
-	script_module@ mod = script_get_module("nvgt_game");
-	assert(@mod != null);
+	assert(file_exists(SCRIPT_EXECUTABLE), "the running engine binary should exist at " + SCRIPT_EXECUTABLE);
+	string output;
+	// 70 is the compiler's exit code for a failed compile. A compiler without the fix does not exit at all,
+	// it dies: wait() reports that as a negative number, measured here as -6 (SIGABRT) on Linux, and the
+	// Windows runner reports an access violation as -1073741819. Either is a failure of this case, and the
+	// message carries whichever number came back.
+	int code = compile_null_snippet("null_index_read", "void main() {\n\tint x = null[0];\n}\n", output);
+	assert(code == 70, "indexing a null literal should be an ordinary compile error and exit 70, not kill the compiler; it exited " + code + " and said: " + output);
+	assert(output.find("Cannot index a null literal") >= 0, "the compiler should say why indexing a null literal is rejected; it said: " + output);
 
-	string[] errors;
-	script_function@ f = mod.compile_function("null_index_read", "void test_null_index_read_body() { int x = null[0]; }", errors);
-	assert(@f == null); // the bad function must not compile
-	assert(errors.length() > 0); // and the failure must come back as a reported error
-
-	errors.resize(0);
-	@f = mod.compile_function("null_index_write", "void test_null_index_write_body() { null[0] = 5; }", errors);
-	assert(@f == null);
-	assert(errors.length() > 0);
+	code = compile_null_snippet("null_index_write", "void main() {\n\tnull[0] = 5;\n}\n", output);
+	assert(code == 70, "assigning through a null literal should be an ordinary compile error and exit 70; it exited " + code + " and said: " + output);
+	assert(output.find("Cannot index a null literal") >= 0, "the compiler should say why assigning through a null literal is rejected; it said: " + output);
 
 	// The fix must reject only the null literal, not indexing in general.
-	errors.resize(0);
-	script_function@ ok = mod.compile_function("null_index_control", "void test_null_index_control_body() { int[] a = {0}; int x = a[0]; }", errors);
-	assert(@ok != null);
-	assert(errors.length() == 0);
+	code = compile_null_snippet("null_index_control", "void main() {\n\tint[] a = {0};\n\tint x = a[0];\n}\n", output);
+	assert(code == 0, "indexing a real array should still compile; the compiler exited " + code + " and said: " + output);
+
+	// Leave nothing behind, including any binary the control compile produced.
+	file_delete("tmp/null_index_read.nvgt");
+	file_delete("tmp/null_index_write.nvgt");
+	file_delete("tmp/null_index_control.nvgt");
+	file_delete("tmp/null_index_control");
+	file_delete("tmp/null_index_control.exe");
 }
