@@ -84,3 +84,30 @@ machine with none the honest answer is an empty list. A device enumeration call 
 initialising an engine, leaving any failure in `SOUNDSYSTEM_LAST_ERROR`, would answer it, would give those
 BGT ports something to sit on, and would let this suite decide whether to skip a device case by reading a
 list rather than by catching a throw.
+
+## Packet compression is negotiated at connect, and a mismatch fails silently
+
+`network.packet_compression = true` calls `enet_host_compress_with_range_coder`, a host setting that ENet
+negotiates per peer when the connection is established. Each side records the other end's compressor at
+that moment, so both ends have to have it set before they connect.
+
+Measured on a loopback pair in one process with a 3 KB payload:
+
+- Enabled on the sending host after the connection, with the receiver never compressing: the payload never
+  arrives. The receiver gets no event at all, not an empty message, so the only symptom is a timeout.
+- Enabled on one host before connecting: the connection never completes. Twelve handshake attempts in a
+  row timed out.
+- Enabled on both hosts before connecting: it arrived every time, twelve out of twelve.
+
+Why it is surprising: the setter returns void and there is no error anywhere, so a one-sided setup looks
+like it works and simply loses data. A program that turns compression on partway through a session, which
+is the obvious way to write it, loses messages with nothing to show for it.
+
+Second, smaller surprise in the same place: `packet_compression = true` on a network object that has not
+been set up yet does nothing and says nothing. The setter returns early when there is no host, so a program
+can believe compression is on while it is off; the getter is the only way to find out.
+
+Recorded while fixing `test/case/network_server.nvgt`, which had been turning compression on for the server
+only, after the connection, and then asserting the payload arrived. It now sets both hosts before
+connecting and sends a payload long enough to be worth compressing, so the case still tests compression
+rather than riding under it.

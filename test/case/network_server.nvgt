@@ -1,8 +1,4 @@
 // Tests the server half of the network class over a loopback pair in this same process: accepting a peer, broadcasting to it, and dropping it. Nothing here needs a host outside the machine.
-// Known timing sensitive, not known broken: on 29 December 2026 a full suite run saw the compressed
-// message arrive empty at line 42, and the same case then passed three times in a row on its own.
-// The case is kept as it is. If it fails again, treat it as a real defect rather than a flake: an
-// empty payload is either a race in this test or a race in the engine, and the second one matters.
 void test_network_server() {
 	network server;
 	network client;
@@ -18,7 +14,17 @@ void test_network_server() {
 	assert(server.active, "a bound server is active");
 	assert(!server.setup_local_server(port, 2, 4), "a server that is already set up cannot be set up again");
 	assert(server.set_bandwidth_limits(0, 0), "bandwidth limits can be set on a running server");
+	// Compression is a host setting that ENet negotiates per peer when the connection is established: each
+	// side records the other end's compressor at connect time, so both ends must have it set before they
+	// connect. Measured on this box with a 3 KB payload: set on the sender only, after the connection, the
+	// payload never arrives and the receiver gets no event at all, not an empty one (0 of 12); set on one
+	// host before connecting, the connection itself never completes (12 of 12 handshakes timed out); set on
+	// both before connecting, it arrives every time (12 of 12). The setter also does nothing at all on a
+	// host that is not set up yet, so it is set after setup_client and read back before connecting.
 	assert(client.setup_client(2, 4), "the client should be set up");
+	server.packet_compression = true;
+	client.packet_compression = true;
+	assert(server.packet_compression and client.packet_compression, "packet compression should be on for both ends before connecting");
 	uint64 client_peer = client.connect("127.0.0.1", port);
 	assert(client_peer != 0, "the client should be given a peer id to wait on");
 	// Wait for the handshake, then keep the server's view of the peer.
@@ -33,18 +39,21 @@ void test_network_server() {
 	}
 	assert(server_peer != 0, "the server should accept the connection and give it an id");
 	assert(client_connected, "the client should see the connection come up");
-	// Compression changes how packets are sent, so a message has to survive it.
-	server.packet_compression = true;
-	assert(server.packet_compression, "packet compression should be on");
-	assert(server.send_reliable(server_peer, "compressed hello", 0), "a compressed reliable send should be accepted");
+	// Compression changes how packets are sent, so a message has to survive it. The payload repeats
+	// itself and is long enough to be worth compressing, so this exercises the compressor rather than
+	// riding under it.
+	string compressible = "abc";
+	while (compressible.length() < 2048) compressible += compressible;
+	assert(server.send_reliable(server_peer, compressible, 0), "a compressed reliable send should be accepted");
 	string received;
 	timer arrival;
 	while (arrival.elapsed < 10000 and received.empty()) {
 		const network_event@ e = client.request(5);
 		if (e.type == event_receive) received = e.message;
 	}
-	assert(received == "compressed hello", "the client should receive the compressed message unchanged, got [" + received + "]");
+	assert(received == compressible, "the client should receive the compressed message unchanged, got " + received.length() + " bytes where " + compressible.length() + " were sent");
 	server.packet_compression = false;
+	client.packet_compression = false;
 	assert(!server.packet_compression, "packet compression should be off again");
 	// A broadcast goes to every connected peer, which is the peer id of 0.
 	assert(server.send(0, "to everyone", 0), "a broadcast should be accepted");
