@@ -127,15 +127,26 @@ void main() {
 	display_ui_buffer();
 }
 
-// The engine has no device query that answers without trying: init_sound() throws when there is no
-// output device (src/sound.cpp, the ma_device_init failure path), and SOUNDSYSTEM_LAST_ERROR can only
-// be read after that call has already returned. So the capability is asked once, here, and the answer
-// "no device" arrives as that exception. This is the machine answering a question about itself. No test
-// is run here, and no test failure is ever turned into a skip.
+// The engine has no device query that answers without trying: init_sound() throws when it cannot open an
+// output device (src/sound.cpp, the ma_device_init failure path), and the code it leaves behind can only
+// be read after that call has already thrown. So the capability is asked once, here, and the answer "no
+// device" arrives as that exception.
+//
+// What was thrown is checked, not swallowed. Measured on a machine with no sound card: the message is
+// "failed to initialize sound engine device -401", SOUNDSYSTEM_LAST_ERROR is -401, and its own text is
+// "Failed to open backend device". Only that answer means this machine has no output device. A driver
+// fault, a missing library or any other code is not a missing device, so it fails the run here instead of
+// quietly skipping cases that were never given a chance to run. AUDIO_ERROR_STATE_NO_DEVICE (-204) is a
+// different result, meaning no device was ever chosen, so it is not what this path produces.
 bool audio_device_available() {
 	try {
 		return get_sound_output_devices().length() > 0;
 	} catch {
+		string what = get_exception_info();
+		int code = SOUNDSYSTEM_LAST_ERROR;
+		string why = SOUNDSYSTEM_LAST_ERROR_TEXT;
+		if (what != "failed to initialize sound engine device -401" or code != -401 or why != "Failed to open backend device")
+			throw("the audio device query failed for a reason other than a missing output device: " + what + " (code " + code + ": " + why + ")");
 		return false;
 	}
 }

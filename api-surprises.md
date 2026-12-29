@@ -49,3 +49,20 @@ Not reachable through ordinary use, since an address that long is not a real one
 read-past-the-end guarded only by an assumption about the dependency's output length. The fix is a
 buffer one byte longer than the limit passed in, or `strnlen` against the same limit, and it costs
 nothing.
+
+## get_sound_output_devices throws when there is no device
+
+Asking for the device list is also the call that initialises the sound engine, and when no output device
+can be opened it throws ("failed to initialize sound engine device -401", with SOUNDSYSTEM_LAST_ERROR set
+to -401, "Failed to open backend device") instead of returning an empty list. The graceful empty-list path
+in that function only runs when initialisation fails in some other way.
+
+Why it is defensible: the function cannot list devices it could not initialise for.
+
+Why it is surprising: "which devices are there?" is a question a program should be able to ask on a
+machine with none, and the answer arrives as an exception that has to be caught and inspected. Returning
+an empty array, and leaving the reason in SOUNDSYSTEM_LAST_ERROR, would answer it without losing anything.
+
+Candidate for a change, not changed here: it alters what existing programs see. Recorded while making the
+suite's device-dependent cases skip on a detected capability (`test/tests.nvgt`, `audio_device_available`),
+which is why that probe has to catch and check the code rather than read an empty list.

@@ -1,4 +1,8 @@
 // Tests the server half of the network class over a loopback pair in this same process: accepting a peer, broadcasting to it, and dropping it. Nothing here needs a host outside the machine.
+// Known timing sensitive, not known broken: on 29 December 2026 a full suite run saw the compressed
+// message arrive empty at line 42, and the same case then passed three times in a row on its own.
+// The case is kept as it is. If it fails again, treat it as a real defect rather than a flake: an
+// empty payload is either a race in this test or a race in the engine, and the second one matters.
 void test_network_server() {
 	network server;
 	network client;

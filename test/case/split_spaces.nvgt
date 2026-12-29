@@ -1,4 +1,7 @@
 const int test_split_spaces_large_string_level = 3; // Slow, run with -l3.
+// This builds a string by 25 doublings, so it allocates roughly 200 MB and splits it, which takes over
+// a minute on a small machine. It is not hung: the level 3 sweep will sit here. The gate runs the default
+// level, so this is out of its way.
 void test_split_spaces_large_string() {
 	// First test with a simple case to understand the behavior
 	string simple = "/ aaaaa";
