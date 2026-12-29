@@ -5,12 +5,12 @@
 // same reason the null-index case does: a suite that says "pack" at compile time would not compile at all
 // against a build without the type, and a compile error takes every other case down with it. Run out of
 // process, a missing type is one failed case with the compiler's own message in it.
-bool compiles_pack_snippet(const string&in name, const string&in body, string&out output) {
+int compile_pack_snippet(const string&in name, const string&in body, string&out output) {
 	string path = "tmp/" + name + ".nvgt";
 	file f;
 	if (!f.open(path, "w")) {
 		output = "could not write " + path;
-		return false;
+		return -1;
 	}
 	f.write(body);
 	f.close();
@@ -18,23 +18,23 @@ bool compiles_pack_snippet(const string&in name, const string&in body, string&ou
 	process@ p = run(args, PROCESS_WAIT | PROCESS_CAPTURE | PROCESS_STDERR_TO_STDOUT);
 	if (@p == null or !p.valid) {
 		output = "could not start the compiler at " + SCRIPT_EXECUTABLE;
-		return false;
+		return -1;
 	}
 	int code = p.wait();
 	output = p.read();
 	file_delete(path);
-	return code == 0;
+	return code;
 }
 
 void test_pack_type() {
 	string output;
 	// The BGT name has to exist, construct, and cast to the interface the sound system takes.
-	assert(compiles_pack_snippet("pack_bgt_name", "void main() {\n\tpack@ p = pack();\n\tpack_interface@ i = p;\n\tbool active = p.get_active;\n\tint64 count = p.get_file_count;\n}\n", output),
-		"the compiler should accept the BGT name pack and its cast to pack_interface; it said: " + output);
+	int code = compile_pack_snippet("pack_bgt_name", "void main() {\n\tpack@ p = pack();\n\tpack_interface@ i = p;\n\tbool active = p.get_active;\n\tint64 count = p.get_file_count;\n}\n", output);
+	assert(code == 0, "the compiler should accept the BGT name pack and its cast to pack_interface; it exited " + code + " and said: " + output);
 	// And the NVGT name must keep working.
-	assert(compiles_pack_snippet("pack_nvgt_name", "void main() {\n\tpack_file@ p = pack_file();\n\tpack_interface@ i = p;\n}\n", output),
-		"the compiler should still accept pack_file; it said: " + output);
+	code = compile_pack_snippet("pack_nvgt_name", "void main() {\n\tpack_file@ p = pack_file();\n\tpack_interface@ i = p;\n}\n", output);
+	assert(code == 0, "the compiler should still accept pack_file; it exited " + code + " and said: " + output);
 	// The include we ship has to compile, or every project that includes it is blocked before its own code.
-	assert(compiles_pack_snippet("pack_include_check", "#include \"legacy_sound_pool.nvgt\"\nvoid main() { }\n", output),
-		"legacy_sound_pool.nvgt should compile with this build's compiler; it said: " + output);
+	code = compile_pack_snippet("pack_include_check", "#include \"legacy_sound_pool.nvgt\"\nvoid main() { }\n", output);
+	assert(code == 0, "legacy_sound_pool.nvgt should compile with this build's compiler; it exited " + code + " and said: " + output);
 }
