@@ -21,6 +21,10 @@ concurrency:
 
 jobs:
   linux_build:
+    # Pinned, not ubuntu-latest. The binary is dynamically linked against this image's system
+    # libraries, and ICU is the one that bites: 22.04 ships libicuuc.so.70, 24.04 ships ICU 74, and the
+    # engine will not start against the wrong soname. Moving this line means rebuilding and testing the
+    # artifact on the new image, not just changing the label.
     runs-on: ubuntu-22.04
     timeout-minutes: 150
     steps:
@@ -42,11 +46,17 @@ jobs:
       continue-on-error: true
       run: |
         ./release/nvgt test/tests.nvgt || echo "::warning::the test suite reported failures on linux, see the log above; the windows job is the gate"
+    # A tarball rather than the bare directory: an artifact made of files loses the executable bit, so
+    # every consuming workflow would have to remember to chmod +x the compiler before it could run it.
+    # tar keeps the mode, and one file is easier to fetch than a tree.
+    - name: package the build as a tarball
+      if: always()
+      run: tar -czf "nvgt-linux-${{ github.sha }}.tar.gz" -C release .
     - name: upload build
       if: always()
       uses: actions/upload-artifact@v7
       with:
         name: nvgt-linux-${{ github.sha }}
-        path: release
+        path: nvgt-linux-${{ github.sha }}.tar.gz
         retention-days: 7
         if-no-files-found: warn
