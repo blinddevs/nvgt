@@ -45,6 +45,54 @@ jobs:
       run: |
         if (!(Test-Path release/nvgt.exe)) { throw "build did not produce release/nvgt.exe" }
         Get-ChildItem release | Select-Object Name, Length | Format-Table
+    - name: check password hashing in the built engine
+      shell: pwsh
+      run: |
+        @'
+        // Checks that the engine hashes a password, verifies it, refuses everything that is not the
+        // right password, and reads the cost back out of the stored string. Prints what the default
+        // costs on a Windows machine so the documented figure can be kept honest.
+        int failures = 0;
+        void check(bool condition, const string&in what) {
+        	if (condition) println("ok   " + what);
+        	else {
+        		println("FAIL " + what);
+        		failures++;
+        	}
+        }
+        void main() {
+        	string password = "correct horse battery staple";
+        	uint64 start = microticks();
+        	string stored = password_hash(password);
+        	double milliseconds = double(microticks() - start) / 1000.0;
+        	check(stored.length() > 0, "password_hash returns a hash");
+        	check(stored.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "the default cost is in the string: " + stored);
+        	check(password_verify(password, stored), "the right password verifies");
+        	check(!password_verify("correct horse battery stapld", stored), "a wrong password is refused");
+        	check(!password_verify("", stored), "an empty password is refused");
+        	check(password_hash(password) != stored, "a second hash of the same password differs");
+        	string tampered = stored.substr(0, stored.length() - 1) + (stored.substr(stored.length() - 1) == "A" ? "B" : "A");
+        	check(!password_verify(password, tampered), "an altered hash is refused");
+        	check(!password_verify(password, "$argon2id$v=19$m=99999999,t=2,p=1$aaaaaaaaaaaaaaaaaaaaaa$bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), "an impossible memory cost is refused");
+        	check(!password_verify(password, "not a hash"), "a string that is not a hash is refused");
+        	string cheap = password_hash(password, 4096, 1, 1);
+        	check(cheap.starts_with("$argon2id$v=19$m=4096,t=1,p=1$"), "an explicit cost is in the string: " + cheap);
+        	check(password_verify(password, cheap), "a hash made with its own cost verifies");
+        	check(password_needs_rehash(cheap), "a hash below the default cost needs a rehash");
+        	check(!password_needs_rehash(stored), "a hash at the default cost does not");
+        	string binary = "";
+        	for (uint i = 0; i < 32; i++) binary += ascii_to_character(uint8(i));
+        	check(password_verify(binary, password_hash(binary, 4096, 1, 1)), "a password that is not text verifies");
+        	println("default cost on this runner: " + milliseconds + " ms per hash");
+        	if (failures > 0) println(failures + " check(s) failed");
+        	exit(failures == 0 ? 0 : 1);
+        }
+        '@ | Set-Content -Encoding utf8 passwordtest.nvgt
+        $out = & ./release/nvgt.exe passwordtest.nvgt 2>&1
+        $out | ForEach-Object { Write-Output $_ }
+        if ($LASTEXITCODE -ne 0) { throw "the engine exited with $LASTEXITCODE" }
+        if ($out -match "FAIL") { throw "password hashing did not behave as expected" }
+
     - name: upload build
       uses: actions/upload-artifact@v7
       with:
