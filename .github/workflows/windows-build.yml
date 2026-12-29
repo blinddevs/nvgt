@@ -80,6 +80,12 @@ jobs:
         	check(password_verify(password, cheap), "a hash made with its own cost verifies");
         	check(password_needs_rehash(cheap), "a hash below the default cost needs a rehash");
         	check(!password_needs_rehash(stored), "a hash at the default cost does not");
+        	string salt = random_bytes(16);
+        	string key = password_derive(password, salt, 4096, 1, 1);
+        	check(key.length() == 32, "a protocol key derives");
+        	check(password_derive(password, salt, 4096, 1, 1) == key, "the same salt and cost give the same key");
+        	check(password_derive(password, salt + "x", 4096, 1, 1) != key, "a different salt gives a different key");
+        	check(password_derive(password, "short", 4096, 1, 1).length() == 0, "a salt too short to be one is refused");
         	string binary = "";
         	for (uint i = 0; i < 32; i++) binary += ascii_to_character(uint8(i));
         	check(password_verify(binary, password_hash(binary, 4096, 1, 1)), "a password that is not text verifies");
