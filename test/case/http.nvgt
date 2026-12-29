@@ -4,7 +4,9 @@ void test_http_request_to_closed_port() {
 	h.connect_timeout = 1000;
 	h.max_retries = 1;
 	h.retry_delay = 0;
-	assert(!h.complete, "a fresh http object has no completed request");
+	// complete means nothing is in flight, not that a request finished: is_complete() in src/internet.cpp
+	// returns !worker.isRunning(), so an object that has never made a request reports complete.
+	assert(h.complete, "a fresh http object has nothing in flight, so it reports complete");
 	assert(h.status_code == 0, "a fresh http object has no status code");
 	// Nothing listens on port 1, so this has to fail without hanging or throwing.
 	assert(h.get("http://127.0.0.1:1/"), "a request to a closed local port should still start");

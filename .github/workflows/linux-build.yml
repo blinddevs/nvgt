@@ -42,10 +42,13 @@ jobs:
       run: |
         if [ ! -f release/nvgt ]; then echo "build did not produce release/nvgt" >&2; exit 1; fi
         ls -l release
+    # continue-on-error, not a swallowed exit status: the step may fail without blocking the artifact,
+    # but the log has to show the real result. A step whose command ends in "|| echo" can never look
+    # red, which manufactures confidence instead of reporting it. The windows job is the gate until
+    # this has run green twice.
     - name: run the engine's test suite
       continue-on-error: true
-      run: |
-        ./release/nvgt test/tests.nvgt || echo "::warning::the test suite reported failures on linux, see the log above; the windows job is the gate"
+      run: ./release/nvgt test/tests.nvgt
     # A tarball rather than the bare directory: an artifact made of files loses the executable bit, so
     # every consuming workflow would have to remember to chmod +x the compiler before it could run it.
     # tar keeps the mode, and one file is easier to fetch than a tree.

@@ -3,7 +3,8 @@ void test_http_request_packet() {
 	http_request req(HTTP_GET, "/a/b.txt");
 	assert(req.method == HTTP_GET, "the method should be kept, got [" + req.method + "]");
 	assert(req.uri == "/a/b.txt", "the uri should be kept, got [" + req.uri + "]");
-	assert(req.host.empty(), "a new request has no host");
+	// host is a reference into the request's headers, so reading it before it is set throws "Not found:
+	// Host" rather than returning an empty string. Set it first, then read it back below.
 	req.host = "example.com";
 	assert(req.host == "example.com", "the host should be settable");
 	req["User-Agent"] = "nvgt-test-script";
@@ -28,7 +29,9 @@ void test_http_response_packet() {
 	datastream out_stream;
 	assert(made.write(out_stream), "a response should serialise into a datastream");
 	string text = out_stream.str();
-	assert(text.starts_with("HTTP/1.1 404 Not Found\r\n"), "the status line should come first, got [" + text.substr(0, 32) + "]");
+	// The version written is the one the response object carries, which is Poco's default HTTP/1.0 until
+	// something sets it, so this checks the shape of the status line rather than pinning 1.1.
+	assert(text.starts_with("HTTP/1.") and text.find("404 Not Found") >= 0 and text.find("404 Not Found") < 12, "the status line should come first, got [" + text.substr(0, 32) + "]");
 	assert(text.find("Content-Type: text/plain") >= 0, "the content type should be written, got [" + text + "]");
 	assert(text.find("Content-Length: 9") >= 0, "the content length should be written, got [" + text + "]");
 	// Parsing a response, as a client would, with the body left behind the headers.
