@@ -1,0 +1,52 @@
+name: linux build
+
+# Compiles NVGT for Linux on GitHub's Ubuntu runner and publishes the built
+# engine as a downloadable artifact, so a script project can be tested against a
+# real binary of main instead of a stand-in. The engine's test suite runs here as
+# well, but the Windows workflow is the gate: a Linux runner is headless, so a
+# case that needs a clipboard, a window or a voice reports what this machine
+# cannot do rather than blocking the artifact.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths-ignore:
+      - "web/**"
+      - "doc/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux_build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+    - name: checkout
+      uses: actions/checkout@v5
+      with:
+        submodules: true
+    - name: generate build config
+      run: python3 build/nvgt_config_gen.py
+    - name: build
+      run: |
+        chmod +x build/build_linux.sh
+        ./build/build_linux.sh ci
+    - name: verify the build produced the engine
+      run: |
+        if [ ! -f release/nvgt ]; then echo "build did not produce release/nvgt" >&2; exit 1; fi
+        ls -l release
+    - name: run the engine's test suite
+      continue-on-error: true
+      run: |
+        ./release/nvgt test/tests.nvgt || echo "::warning::the test suite reported failures on linux, see the log above; the windows job is the gate"
+    - name: upload build
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: nvgt-linux-${{ github.sha }}
+        path: release
+        retention-days: 7
+        if-no-files-found: warn
