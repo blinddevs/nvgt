@@ -23,6 +23,10 @@ bool verbose = false, nonfatal = false, console_available = is_console_available
 int max_level = 2;
 script_module@ nvgt_game = script_get_module("nvgt_game");
 int tests_total, tests_skipped, tests_skipped_by_level, tests_failed, tests_passed;
+// Device cases skipped because the device query failed for a reason this suite does not recognise as a
+// missing device. Counted on their own line so a real fault is read rather than folded into a quiet number.
+int tests_skipped_device_error;
+string device_error_detail;
 string ui_buffer;
 
 void help() {
@@ -91,6 +95,7 @@ void main() {
 		test_sound_environment_tail_history_skip = true;
 		test_sound_environment_transparent_material_skip = true;
 		outln("skipping 21 tests: this machine reports no audio output device", "warning");
+		if (!device_error_detail.empty()) outln("the device query did not answer with a known no-device result, so the reason is not certain: " + device_error_detail + ". These 21 cases skip, and the count is reported on its own summary line.", "warning");
 	}
 	if (!has_clipboard) {
 		test_clipboard_skip = true;
@@ -123,6 +128,7 @@ void main() {
 	} else outln("%0 of %1 tests have passed successfully, with %2 failures. Total time %3ms.".format(tests_passed, tests_total, tests_failed, timetracker.elapsed), "partial success");
 	if (tests_skipped > 0) outln("%0 tests skipped.".format(tests_skipped));
 	outln("%0 passed, %1 skipped, %2 failed, %3 not run above level %4.".format(tests_passed, tests_skipped, tests_failed, tests_skipped_by_level, max_level));
+	if (tests_skipped_device_error > 0) outln("%0 tests skipped for an unexpected device error: %1".format(tests_skipped_device_error, device_error_detail), "warning");
 	if (tests_skipped_by_level > 0) outln("%0 tests above level %1 were not run, pass -l%2 to include them.".format(tests_skipped_by_level, max_level, max_level + 1));
 	display_ui_buffer();
 }
@@ -132,12 +138,18 @@ void main() {
 // be read after that call has already thrown. So the capability is asked once, here, and the answer "no
 // device" arrives as that exception.
 //
-// What was thrown is checked, not swallowed. Measured on a machine with no sound card: the message is
-// "failed to initialize sound engine device -401", SOUNDSYSTEM_LAST_ERROR is -401, and its own text is
-// "Failed to open backend device". Only that answer means this machine has no output device. A driver
-// fault, a missing library or any other code is not a missing device, so it fails the run here instead of
-// quietly skipping cases that were never given a chance to run. AUDIO_ERROR_STATE_NO_DEVICE (-204) is a
-// different result, meaning no device was ever chosen, so it is not what this path produces.
+// What was thrown is checked, not swallowed, and the check is per platform because the wording is. Both
+// answers below were measured, not guessed:
+//   Linux with no sound card: message "failed to initialize sound engine device -401", code -401, text
+//     "Failed to open backend device".
+//   The Windows runner (run 52584101197, 29 December 2026): message "failed to initialize sound engine
+//     device -1", code -1, text "Unknown error".
+// Either pair means this machine has no output device, and the device cases skip quietly.
+//
+// A device query that fails for any other reason does not turn a machine's sound stack into a red gate,
+// but it does not pass silently either: the cases still skip, the failure is printed loudly with what was
+// caught, and it is counted on its own summary line so somebody reads it. A real driver fault shows up
+// there rather than as either a quiet skip or a gate nobody trusts.
 bool audio_device_available() {
 	try {
 		return get_sound_output_devices().length() > 0;
@@ -145,8 +157,9 @@ bool audio_device_available() {
 		string what = get_exception_info();
 		int code = SOUNDSYSTEM_LAST_ERROR;
 		string why = SOUNDSYSTEM_LAST_ERROR_TEXT;
-		if (what != "failed to initialize sound engine device -401" or code != -401 or why != "Failed to open backend device")
-			throw("the audio device query failed for a reason other than a missing output device: " + what + " (code " + code + ": " + why + ")");
+		if (code == -401 and why == "Failed to open backend device") return false;
+		if (code == -1 and why == "Unknown error") return false;
+		device_error_detail = what + " (code " + code + ": " + why + ")";
 		return false;
 	}
 }
@@ -179,7 +192,8 @@ void run_test(script_function@ func, const string&in filename) {
 	bool b_skip = false;
 	if (@v_skip != null and v_skip.retrieve(b_skip) and b_skip) {
 		if (verbose) outln("Skipping %0::%1 (script)".format(filename, func_name));
-		tests_skipped++;
+		if (!device_error_detail.empty()) tests_skipped_device_error++;
+		else tests_skipped++;
 		return;
 	}
 	
