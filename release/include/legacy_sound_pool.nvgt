@@ -155,7 +155,7 @@ class sound_pool_item {
 		else if (listener_z >= delta_upper)
 			true_z = delta_upper;
 		rotation -= theta;
-		while (rotation < 0) rotation += 2 * pi;
+		while (rotation < 0) rotation += 2 * rotation_pi;
 		//if(theta!=0)
 		//speak("old_listener="+listener_x+", "+listener_y+". new_listener="+r_listener.x+", "+r_listener.y+". pivit="+pivit.x+", "+pivit.y);
 		handle.set_position(r_listener.x, y_is_elevation == false ? r_listener.y : listener_z, y_is_elevation == false ? listener_z : r_listener.y, true_x, y_is_elevation == false ? true_y : true_z, y_is_elevation == false ? true_z : true_y, rotation, pan_step, volume_step);
