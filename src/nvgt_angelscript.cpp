@@ -57,6 +57,7 @@
 #endif
 #include "nvgt_plugin.h"
 #include "pack.h"
+#include "password.h"
 #include "pathfinder.h"
 #include "combination.h"
 #include "pocostuff.h"
@@ -464,6 +465,9 @@ int ConfigureEngine(asIScriptEngine *engine) {
 	engine->SetDefaultAccessMask(NVGT_SUBSYSTEM_DATA);
 	engine->BeginConfigGroup("hash");
 	RegisterScriptHash(engine);
+	engine->EndConfigGroup();
+	engine->BeginConfigGroup("password");
+	RegisterScriptPassword(engine);
 	engine->EndConfigGroup();
 	engine->SetDefaultAccessMask(NVGT_SUBSYSTEM_INPUT);
 	engine->BeginConfigGroup("input");
