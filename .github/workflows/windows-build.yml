@@ -36,6 +36,29 @@ jobs:
       run: |
         pip install scons
         choco install -y upx
+    # Dependencies built from this repository's own ports, not the prebuilt package from nvgt.dev: the
+    # ports carry the patches to the vendored libraries, and the angelscript null-index fix is one of them.
+    # A build against the prebuilt package cannot pass the test for that fix. Cached on the ports and
+    # triplets hash, the same way release.yml keys it, so the cost is the first run after the ports change.
+    - name: restore dependencies
+      id: deps_cache
+      uses: actions/cache/restore@v4
+      with:
+        path: windev
+        key: windev-${{ hashFiles('vcpkg/ports/**', 'vcpkg/triplets/**', 'vcpkg/*.json', '.git/modules/vcpkg/bin/HEAD') }}
+    - name: build dependencies from the repository's ports
+      id: deps
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg_archives
+      run: python3 vcpkg/build_dependencies.py --archive
+    - name: save dependencies
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: windev
+        key: ${{ steps.deps_cache.outputs.cache-primary-key }}
     - name: generate build config
       run: python build/nvgt_config_gen.py
     - name: build
