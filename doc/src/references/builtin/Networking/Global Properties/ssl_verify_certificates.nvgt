@@ -1,0 +1,21 @@
+/**
+	Set or retrieve whether the certificates of secure servers are verified. Default is true.
+	bool ssl_verify_certificates;
+	# Remarks
+		Every secure connection NVGT makes checks the certificate the server presents when this is true, which is every https request through http, url_get(), url_post() and https_client, every secure web socket, every sound streamed from an https url and every SMTP connection made with TLS. A certificate that is expired, self signed, issued for a different host name or signed by an authority the machine does not trust is refused, and the connection fails instead of continuing to a server that may not be the one it claims to be.
+
+		Setting this to false makes the engine ignore those errors again. That is useful while developing against a test server with a self signed certificate, and it should not be left off in a program that anyone else runs, because it lets anyone in the middle of the connection impersonate the server.
+
+		On Android and iOS the default is false, because those systems do not provide a certificate store the engine can load, so verification there would refuse every server. Setting it to true on those platforms only helps if the program arranges a certificate store of its own.
+
+		The check covers the certificate chain and the host name. Revoked certificates are also refused on Windows, where the system's own TLS implementation performs the check.
+*/
+
+// Example:
+void main() {
+	// Talk to a development server that uses a self signed certificate.
+	ssl_verify_certificates = false;
+	string page = url_get("https://localhost:8443/status");
+	alert("status", page);
+	ssl_verify_certificates = true; // Turn the check back on for everything else.
+}

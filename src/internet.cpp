@@ -12,6 +12,9 @@
 
 #include <atomic>
 #include <string>
+#ifdef __APPLE__
+#include <TargetConditionals.h> // TARGET_OS_IPHONE, for the certificate verification default on iOS.
+#endif
 #include <obfuscate.h>
 #include <Poco/Format.h>
 #include <Poco/NullStream.h>
@@ -24,7 +27,7 @@
 #include <Poco/URI.h>
 #include <Poco/URIStreamOpener.h>
 #include <Poco/UUIDGenerator.h>
-#include <Poco/Net/AcceptCertificateHandler.h>
+#include <Poco/Net/InvalidCertificateHandler.h>
 #include <Poco/Net/Context.h>
 #include <Poco/Net/DNS.h>
 #include <Poco/Net/FTPClientSession.h>
@@ -40,6 +43,7 @@
 #include <Poco/Net/MessageHeader.h>
 #include <Poco/Net/SSLException.h>
 #include <Poco/Net/SSLManager.h>
+#include <Poco/Net/VerificationErrorArgs.h>
 #include <Poco/Net/WebSocket.h>
 #include <scriptarray.h>
 #include <scriptdictionary.h>
@@ -54,6 +58,28 @@
 using namespace std;
 using namespace Poco;
 using namespace Poco::Net;
+
+// TLS certificate verification.
+// Every TLS connection the engine makes (http, url_get and url_post, https_client, web sockets, sound::stream_url and SMTP over
+// TLS) shares the one client SSL context created in RegisterInternet(), so the invalid certificate handler installed there is the
+// single place that decides whether an expired, self signed, wrong host or untrusted root certificate is accepted. It used to accept
+// every certificate, which left the traffic encrypted but the server unauthenticated: anyone in the middle of a connection, on
+// public wifi or a hostile router, could impersonate an update, login or download server. Certificates are rejected by default now.
+// A script that has to talk to a development server with a self signed certificate turns verification off by setting the
+// ssl_verify_certificates property to false, which makes this same handler ignore the errors again.
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+// Android and iOS provide no CA bundle that the OpenSSL build can find, so verification there would reject every server until one is supplied.
+static std::atomic<bool> g_ssl_verify_certificates(false);
+#else
+static std::atomic<bool> g_ssl_verify_certificates(true);
+#endif
+class nvgt_certificate_handler : public InvalidCertificateHandler {
+public:
+	nvgt_certificate_handler() : InvalidCertificateHandler(false) {}
+	void onInvalidCertificate(const void* sender, VerificationErrorArgs& error_cert) override { error_cert.setIgnoreError(!g_ssl_verify_certificates.load(std::memory_order_relaxed)); }
+};
+static bool get_ssl_verify_certificates() { return g_ssl_verify_certificates.load(std::memory_order_relaxed); }
+static void set_ssl_verify_certificates(bool verify) { g_ssl_verify_certificates.store(verify, std::memory_order_relaxed); }
 
 string html_entities_decode(const string& input) {
 	vector<char> buffer(input.size() + 1, '\0');
@@ -587,6 +613,7 @@ class http : public RefCountedObject, Runnable, public SynchronizedObject {
 	Thread worker;
 	URI _url;
 	streamsize _bytes_downloaded;
+	string _last_error;
 	atomic<bool> _keepalive;
 	atomic<unsigned int> _max_retries, _retry_delay, _connect_timeout, _send_timeout, _receive_timeout, _keepalive_timeout;
 public:
@@ -625,6 +652,7 @@ public:
 		_request.set("User-Agent", _user_agent);
 		_response.clear();
 		_bytes_downloaded = 0;
+		_last_error.clear();
 		if (configuration) { // Every request resets the previous one, so the settings a script chose must only be reset when asked.
 			_max_retries = 10;
 			_retry_delay = 0;
@@ -651,6 +679,7 @@ public:
 		while (tries && !tryWait(_retry_delay)) {
 			tries--;
 			try {
+				{ ScopedLock lock(*this); _last_error.clear(); }
 				string path = _url.getPathAndQuery();
 				if (path.empty()) path = "/";
 				HTTPRequest req(_request);
@@ -701,6 +730,7 @@ public:
 				ScopedLock lock(*this);
 				_response_body.clear();
 				_bytes_downloaded = 0;
+				_last_error = e.displayText(); // A rejected certificate or a refused connection would otherwise leave a script with an empty body and no reason for it.
 				if (dynamic_cast<SSLContextException*>(&e) || (dynamic_cast<SSLException*>(&e) && toLower(e.displayText()).find("certificate") != string::npos)) break; // A rejected certificate or broken TLS setup would only fail the same way again. Poco reports a certificate rejected during the handshake as SSLConnectionUnexpectedlyClosedException, the same as a dropped connection that is worth retrying, so only the message, such as "certificate verify failed", tells them apart.
 			}
 		}
@@ -729,6 +759,10 @@ public:
 		ScopedLock lock(*this);
 		if (_response.empty()) return 0;
 		return _response.getStatus();
+	}
+	string get_last_error() {
+		ScopedLock lock(*this);
+		return _last_error;
 	}
 	float get_progress() {
 		ScopedLock lock(*this);
@@ -794,6 +828,7 @@ void RegisterHTTP(asIScriptEngine* engine) {
 	engine->RegisterObjectMethod("http", "const uuid& get_uuid() const property", asMETHOD(http, get_uuid), asCALL_THISCALL);
 	engine->RegisterObjectMethod("http", "float get_progress() property", asMETHOD(http, get_progress), asCALL_THISCALL);
 	engine->RegisterObjectMethod("http", "int get_status_code() property", asMETHOD(http, get_status_code), asCALL_THISCALL);
+	engine->RegisterObjectMethod("http", "string get_last_error() property", asMETHOD(http, get_last_error), asCALL_THISCALL);
 	engine->RegisterObjectMethod("http", "string get_user_agent() const property", asMETHOD(http, get_user_agent), asCALL_THISCALL);
 	engine->RegisterObjectMethod("http", "void set_user_agent(const string&in agent = \"\") property", asMETHOD(http, set_user_agent), asCALL_THISCALL);
 	engine->RegisterObjectMethod("http", "uint get_max_retries() const property", asMETHOD(http, get_max_retries), asCALL_THISCALL);
@@ -835,15 +870,19 @@ string url_get(const string& url, HTTPResponse* resp) { return url_request(HTTPR
 string url_post(const string& url, const string& data, HTTPResponse* resp) { return url_request(HTTPRequest::HTTP_POST, url, data, resp); }
 
 void RegisterInternet(asIScriptEngine* engine) {
-	Context::Ptr client_context = new Context(Context::TLS_CLIENT_USE, "");
 	#ifdef _WIN32
+		Context::Ptr client_context = new Context(Context::TLS_CLIENT_USE, ""); // NetSSL_Win verifies the chain against the Windows root store with the default context.
 		client_context->disableProtocols(Context::PROTO_TLSV1_3); // Poco 1.15.4's NetSSL_Win completes TLS 1.3 handshakes but then reads nothing from some servers such as letsencrypt.org and mastodon.social (pocoproject/poco#5452). Its main branch has the fixes, so turn TLS 1.3 back on once a Poco release includes them.
+	#else
+		Context::Ptr client_context = new Context(Context::TLS_CLIENT_USE, "", Context::VERIFY_RELAXED, 9, true); // The OpenSSL build loads no CA certificates unless loadDefaultCAs is set, so without it verification would reject every server.
 	#endif
-	SSLManager::instance().initializeClient(NULL, new AcceptCertificateHandler(false), client_context);
+	SSLManager::instance().initializeClient(NULL, new nvgt_certificate_handler(), client_context);
 	FTPStreamFactory::registerFactory();
 	HTTPStreamFactory::registerFactory();
 	HTTPSStreamFactory::registerFactory();
 	engine->SetDefaultAccessMask(NVGT_SUBSYSTEM_DATA);
+	engine->RegisterGlobalFunction("bool get_ssl_verify_certificates() property", asFUNCTION(get_ssl_verify_certificates), asCALL_CDECL);
+	engine->RegisterGlobalFunction("void set_ssl_verify_certificates(bool verify) property", asFUNCTION(set_ssl_verify_certificates), asCALL_CDECL);
 	map<string, int> http_statuses({
 		{"HTTP_CONTINUE", 100}, {"HTTP_SWITCHING_PROTOCOLS", 101}, {"HTTP_PROCESSING", 102}, {"HTTP_OK", 200}, {"HTTP_CREATED", 201}, {"HTTP_ACCEPTED", 202}, {"HTTP_NONAUTHORITATIVE", 203}, {"HTTP_NO_CONTENT", 204}, {"HTTP_RESET_CONTENT", 205}, {"HTTP_PARTIAL_CONTENT", 206}, {"HTTP_MULTI_STATUS", 207}, {"HTTP_ALREADY_REPORTED", 208}, {"HTTP_IM_USED", 226},
 		{"HTTP_MULTIPLE_CHOICES", 300}, {"HTTP_MOVED_PERMANENTLY", 301}, {"HTTP_FOUND", 302}, {"HTTP_SEE_OTHER", 303}, {"HTTP_NOT_MODIFIED", 304}, {"HTTP_USE_PROXY", 305}, {"HTTP_TEMPORARY_REDIRECT", 307}, {"HTTP_PERMANENT_REDIRECT", 308},
