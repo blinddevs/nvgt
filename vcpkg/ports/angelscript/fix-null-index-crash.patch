@@ -1,0 +1,20 @@
+--- a/sdk/angelscript/source/as_compiler.cpp
++++ b/sdk/angelscript/source/as_compiler.cpp
+@@ -15214,6 +15214,17 @@
+ 	}
+ 	else if( op == ttOpenBracket )
+ 	{
++		// blinddevs/nvgt: the null literal has no object type, but asCDataType::IsObject() reports
++		// it as an object, so indexing it used to fall through to the opIndex lookup with a null
++		// object type. That trips asASSERT(objectType) in debug builds and dereferences null in
++		// release builds (segfault, reported upstream as samtupy/nvgt#513). Reject it as ordinary
++		// bad code instead of crashing the compiler.
++		if( ctx->type.dataType.IsNullHandle() )
++		{
++			Error("Cannot index a null literal", node);
++			return -1;
++		}
++
+ 		// If the property access takes an index arg and the argument hasn't been evaluated yet,
+ 		// then we should use that instead of processing it now. If the argument has already been
+ 		// evaluated, then we should process the property accessor as a get access now as the new
