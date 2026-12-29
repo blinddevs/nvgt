@@ -44,6 +44,7 @@
 #include <Poco/Net/MessageHeader.h>
 #include <Poco/Net/SSLException.h>
 #include <Poco/Net/SSLManager.h>
+#include <Poco/Net/SecureStreamSocket.h>
 #include <Poco/Net/VerificationErrorArgs.h>
 #include <Poco/Net/WebSocket.h>
 #include <scriptarray.h>
@@ -114,6 +115,13 @@ template <class Certificate> static bool nvgt_certificate_matches_host(const std
 static bool nvgt_host_is_ip_address(const std::string& host) {
 	IPAddress address;
 	return IPAddress::tryParse(host, address);
+}
+bool nvgt_verify_peer_certificate(const std::string& host, SecureStreamSocket& socket, std::string& error) {
+	if (!g_ssl_verify_certificates.load(std::memory_order_relaxed) || nvgt_host_is_ip_address(host)) return true;
+	auto certificate = socket.peerCertificate();
+	if (nvgt_certificate_matches_host(host, certificate)) return true;
+	error = "The certificate presented by " + host + " was not issued for that name";
+	return false;
 }
 class nvgt_https_client_session : public HTTPSClientSession {
 public:
