@@ -1,0 +1,29 @@
+// BGT calls the packed-file type pack, NVGT calls it pack_file. Both are the same implementation, and BGT
+// projects (and the legacy sound pool include we ship) say pack, so the engine has to answer to both names.
+// The include check at the end is the one that matters most: legacy_sound_pool.nvgt is ours, and it failing
+// to compile blocks every project that includes it before it reaches its own code.
+void test_pack_type() {
+	pack@ bgt_name = pack();
+	assert(@bgt_name != null, "pack() should construct the BGT-named type");
+	pack_file@ nvgt_name = pack_file();
+	assert(@nvgt_name != null, "pack_file() should still construct the NVGT-named type");
+	// The sound system takes a pack_interface, so a pack has to cast into one implicitly.
+	pack_interface@ as_interface = bgt_name;
+	assert(@as_interface != null, "a pack should be usable where a pack_interface is wanted");
+	assert(!bgt_name.get_active, "a pack that was never opened is not active");
+	assert(bgt_name.get_file_count == 0, "a pack that was never opened holds no files");
+
+	// Our own include has to compile with this build's compiler.
+	string path = "tmp/pack_include_check.nvgt";
+	file f;
+	assert(f.open(path, "w"), "the snippet should be writable");
+	f.write("#include \"legacy_sound_pool.nvgt\"\nvoid main() { }\n");
+	f.close();
+	string[] args = {SCRIPT_EXECUTABLE, "-c", path};
+	process@ p = run(args, PROCESS_WAIT | PROCESS_CAPTURE | PROCESS_STDERR_TO_STDOUT);
+	assert(@p != null and p.valid, "the compiler should start");
+	int code = p.wait();
+	string output = p.read();
+	file_delete(path);
+	assert(code == 0, "legacy_sound_pool.nvgt should compile; the compiler exited " + code + " and said: " + output);
+}

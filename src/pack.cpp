@@ -570,27 +570,36 @@ bool find_embedded_pack(std::string& filename, uint64_t& file_offset, uint64_t& 
 	return false;
 }
 
+// The same C++ pack class is exposed under two names. pack_file is the NVGT name, pack is the BGT name, and
+// BGT projects (and the legacy sound pool include we ship) say pack. Two script types over one implementation
+// is the only way to give them both names: this AngelScript has no typedef, and a script wrapper class could
+// not be passed where the sound system wants a pack_interface.
+static void register_pack_type(asIScriptEngine* engine, const std::string& name) {
+	engine->RegisterObjectType(name.c_str(), 0, asOBJ_REF);
+	engine->RegisterObjectBehaviour(name.c_str(), asBEHAVE_FACTORY, (name + "@ a()").c_str(), asFUNCTION(pack::make), asCALL_CDECL);
+	engine->RegisterObjectBehaviour(name.c_str(), asBEHAVE_ADDREF, "void b()", asMETHODPR(pack, duplicate, () const, void), asCALL_THISCALL);
+	engine->RegisterObjectBehaviour(name.c_str(), asBEHAVE_RELEASE, "void c()", asMETHODPR(pack, release, () const, void), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "pack_interface@ opImplCast()", asFUNCTION((pack_interface::op_cast<pack, pack_interface>)), asCALL_CDECL_OBJFIRST);
+	engine->RegisterObjectMethod(name.c_str(), "bool create(const string &in filename, const string&in key = \"\")", asMETHOD(pack, create), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "bool open(const string &in filename, const string &in key = \"\", uint64 pack_offset = 0, uint64 pack_size = 0)", asMETHOD(pack, open), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "bool close()", asMETHOD(pack, close), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "bool add_file(const string &in filename, const string &in internal_name)", asMETHOD(pack, add_file), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "bool add_stream(const string &in internal_name, datastream@+ ds)", asMETHOD(pack, add_stream), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "bool add_memory(const string &in internal_name, const string&in data)", asMETHOD(pack, add_memory), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "bool file_exists(const string &in filename)", asMETHOD(pack, file_exists), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "int64 get_file_size(const string &in filename)", asMETHOD(pack, get_file_size), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "datastream @get_file(const string &in filename, const string &in encoding = \"\", int byteorder = STREAM_BYTE_ORDER_NATIVE)", asMETHOD(pack, get_file_script), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "string get_pack_name() const property", asMETHOD(pack, get_pack_name), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "bool get_active() const property", asMETHOD(pack, get_is_active), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "int64 get_file_count() const property", asMETHOD(pack, get_file_count), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "string[]@ list_files() const", asMETHOD(pack, list_files), asCALL_THISCALL);
+	engine->RegisterObjectMethod(name.c_str(), "bool extract_file(const string &in internal_name, const string &in file_on_disk)", asMETHOD(pack, extract_file), asCALL_THISCALL);
+}
+
 void RegisterScriptPack(asIScriptEngine* engine) {
 	engine->RegisterObjectBehaviour("pack_interface", asBEHAVE_ADDREF, "void b()", asMETHOD(pack_interface, duplicate), asCALL_THISCALL);
 	engine->RegisterObjectBehaviour("pack_interface", asBEHAVE_RELEASE, "void c()", asMETHOD(pack_interface, release), asCALL_THISCALL);
-	engine->RegisterObjectType("pack_file", 0, asOBJ_REF);
-	engine->RegisterObjectBehaviour("pack_file", asBEHAVE_FACTORY, "pack_file@ a()", asFUNCTION(pack::make), asCALL_CDECL);
-	engine->RegisterObjectBehaviour("pack_file", asBEHAVE_ADDREF, "void b()", asMETHODPR(pack, duplicate, () const, void), asCALL_THISCALL);
-	engine->RegisterObjectBehaviour("pack_file", asBEHAVE_RELEASE, "void c()", asMETHODPR(pack, release, () const, void), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "pack_interface@ opImplCast()", asFUNCTION((pack_interface::op_cast<pack, pack_interface>)), asCALL_CDECL_OBJFIRST);
+	register_pack_type(engine, "pack_file");
+	register_pack_type(engine, "pack");
 	engine->RegisterObjectMethod("pack_interface", "pack_file@ opCast()", asFUNCTION((pack_interface::op_cast<pack_interface, pack>)), asCALL_CDECL_OBJFIRST);
-	engine->RegisterObjectMethod("pack_file", "bool create(const string &in filename, const string&in key = \"\")", asMETHOD(pack, create), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "bool open(const string &in filename, const string &in key = \"\", uint64 pack_offset = 0, uint64 pack_size = 0)", asMETHOD(pack, open), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "bool close()", asMETHOD(pack, close), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "bool add_file(const string &in filename, const string &in internal_name)", asMETHOD(pack, add_file), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "bool add_stream(const string &in internal_name, datastream@+ ds)", asMETHOD(pack, add_stream), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "bool add_memory(const string &in internal_name, const string&in data)", asMETHOD(pack, add_memory), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "bool file_exists(const string &in filename)", asMETHOD(pack, file_exists), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "int64 get_file_size(const string &in filename)", asMETHOD(pack, get_file_size), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "datastream @get_file(const string &in filename, const string &in encoding = \"\", int byteorder = STREAM_BYTE_ORDER_NATIVE)", asMETHOD(pack, get_file_script), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "string get_pack_name() const property", asMETHOD(pack, get_pack_name), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "bool get_active() const property", asMETHOD(pack, get_is_active), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "int64 get_file_count() const property", asMETHOD(pack, get_file_count), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "string[]@ list_files() const", asMETHOD(pack, list_files), asCALL_THISCALL);
-	engine->RegisterObjectMethod("pack_file", "bool extract_file(const string &in internal_name, const string &in file_on_disk)", asMETHOD(pack, extract_file), asCALL_THISCALL);
 }
