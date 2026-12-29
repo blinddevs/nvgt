@@ -66,3 +66,21 @@ an empty array, and leaving the reason in SOUNDSYSTEM_LAST_ERROR, would answer i
 Candidate for a change, not changed here: it alters what existing programs see. Recorded while making the
 suite's device-dependent cases skip on a detected capability (`test/tests.nvgt`, `audio_device_available`),
 which is why that probe has to catch and check the code rather than read an empty list.
+
+## There is no sound device enumeration
+
+This one is a gap rather than a behaviour: the engine has no call that returns the list of output or input
+devices, so a program cannot ask what devices exist. `get_sound_output_devices` reads like that call and is
+not it, because it initialises the engine first and throws on a machine with no device (previous entry).
+
+What that costs: BGT's `open_sound_device`, `close_sound_device` and `list_sound_devices` have nothing
+underneath them in NVGT, so a port that enumerates devices stops at the first of the three and cannot be
+converted into a different enumeration, because there is none. The ported-games collection records that in
+`KNOWN-FAILURES.txt` for bluesky, the first folder to prove it; beyond-the-bullet reaches the same wall
+behind a different first error.
+
+Why it is worth fixing: "which devices are there?" is a question a program should be able to ask, and on a
+machine with none the honest answer is an empty list. A device enumeration call that lists devices without
+initialising an engine, leaving any failure in `SOUNDSYSTEM_LAST_ERROR`, would answer it, would give those
+BGT ports something to sit on, and would let this suite decide whether to skip a device case by reading a
+list rather than by catching a throw.
