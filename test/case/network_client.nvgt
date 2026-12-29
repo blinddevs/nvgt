@@ -1,0 +1,91 @@
+// Tests the client half of the network class against a server in this same process on 127.0.0.1, so nothing here needs a host outside the machine. The old quick test did this by hand with a window and keys; this asserts it.
+void test_network_client() {
+	network client;
+	network server;
+	// A network object that was never set up must refuse work instead of crashing, which is what the quick test poked at before it had a peer.
+	assert(!client.active, "a new network object is not active");
+	assert(!client.send(1, "test", 1, false), "an unreliable send on a network object that was never set up fails");
+	assert(!client.send_reliable(0, "test", 0), "a reliable send on a network object that was never set up fails");
+	assert(client.connect("127.0.0.1", 23456) == 0, "a client that was never set up cannot connect");
+	const network_event@ nothing = client.request(1);
+	assert(nothing.type == event_none, "requesting from a network object that was never set up gives no event");
+	assert(client.get_peer_address(1).empty(), "a network object that was never set up knows no peer addresses");
+	// Set up both ends. A fixed port may be taken on a developer's machine, so walk up until one binds.
+	bool bound = false;
+	uint16 port = 23456;
+	for (int attempt = 0; attempt < 8 and !bound; attempt++) {
+		bound = server.setup_server(port, 2, 4);
+		if (!bound) port++;
+	}
+	assert(bound, "the server end of the loopback pair should bind a port");
+	assert(server.active and server.connected_peers == 0, "a freshly set up server has no peers");
+	assert(client.setup_client(2, 4), "the client should be set up");
+	assert(!client.send_reliable(1, "test", 0), "sending to a peer id that was never connected fails");
+	uint64 client_peer = client.connect("127.0.0.1", port);
+	assert(client_peer != 0, "connect should return the id of the peer to wait on");
+	// Pump both hosts until the handshake completes on each side.
+	bool client_connected = false;
+	uint64 server_peer = 0;
+	timer handshake;
+	while (handshake.elapsed < 10000 and (!client_connected or server_peer == 0)) {
+		const network_event@ from_server = client.request(5);
+		if (from_server.type == event_connect) client_connected = true;
+		const network_event@ from_client = server.request(5);
+		if (from_client.type == event_connect) server_peer = from_client.peer_id;
+	}
+	assert(client_connected, "the client should be told when its connection comes up");
+	assert(server_peer != 0, "the server should give the new peer an id");
+	assert(server.connected_peers == 1, "the server should count one connected peer, got " + server.connected_peers);
+	assert(server.get_peer_address(server_peer) == "127.0.0.1", "the server should see the client at 127.0.0.1, got [" + server.get_peer_address(server_peer) + "]");
+	uint64[]@ peers = server.get_peer_list();
+	assert(peers.length() == 1 and peers[0] == server_peer, "the server's peer list should hold the connected client");
+	// A reliable message on channel 0.
+	assert(client.send_reliable(client_peer, "hello from the client", 0), "the client should be able to send a reliable message");
+	string received;
+	timer arrival;
+	while (arrival.elapsed < 10000 and received.empty()) {
+		const network_event@ e = server.request(5);
+		if (e.type == event_receive) received = e.message;
+	}
+	assert(received == "hello from the client", "the server should receive the client's message, got [" + received + "]");
+	// A message large enough that enet has to fragment it, on the other channel.
+	string large;
+	for (int i = 0; i < 512; i++) large += "0123456789abcdef";
+	assert(client.send_reliable(client_peer, large, 1), "the client should be able to send a large reliable message");
+	string large_received;
+	timer large_arrival;
+	while (large_arrival.elapsed < 10000 and large_received.length() < large.length()) {
+		const network_event@ e = server.request(5);
+		if (e.type == event_receive) large_received += e.message;
+	}
+	assert(large_received.length() == large.length(), "the whole large message should arrive, got " + large_received.length() + " of " + large.length() + " bytes");
+	assert(large_received == large, "the large message should arrive unchanged");
+	// And back the other way, so both directions are covered.
+	assert(server.send_reliable(server_peer, "hello from the server", 0), "the server should be able to send to the client");
+	string reply;
+	timer reply_arrival;
+	while (reply_arrival.elapsed < 10000 and reply.empty()) {
+		const network_event@ e = client.request(5);
+		if (e.type == event_receive) reply = e.message;
+	}
+	assert(reply == "hello from the server", "the client should receive the server's message, got [" + reply + "]");
+	// The counters should have moved on both ends.
+	assert(client.bytes_sent > 0, "the client should count the bytes it sent, got " + client.bytes_sent);
+	assert(client.bytes_received > 0, "the client should count the bytes it received, got " + client.bytes_received);
+	assert(server.bytes_sent > 0 and server.bytes_received > 0, "the server should count its traffic too");
+	// An unreliable send only has to be accepted, it is allowed to be dropped.
+	assert(client.send_unreliable(client_peer, "quick", 1), "an unreliable send should be accepted");
+	// Disconnecting should be visible to the other end.
+	assert(client.disconnect_peer(client_peer), "the client should be able to disconnect its peer");
+	bool disconnected = false;
+	timer goodbye;
+	while (goodbye.elapsed < 10000 and !disconnected) {
+		const network_event@ e = server.request(5);
+		if (e.type == event_disconnect) disconnected = true;
+	}
+	assert(disconnected, "the server should be told when the client disconnects");
+	assert(server.connected_peers == 0, "the server should count no peers after the disconnect, got " + server.connected_peers);
+	client.destroy();
+	server.destroy();
+	assert(!client.active and !server.active, "destroy should leave both network objects inactive");
+}

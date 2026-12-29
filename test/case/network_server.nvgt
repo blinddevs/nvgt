@@ -1,0 +1,68 @@
+// Tests the server half of the network class over a loopback pair in this same process: accepting a peer, broadcasting to it, and dropping it. Nothing here needs a host outside the machine.
+void test_network_server() {
+	network server;
+	network client;
+	assert(!server.active, "a new network object is not active");
+	// A server bound to loopback only, which is the setup the client test does not cover.
+	bool bound = false;
+	uint16 port = 23466;
+	for (int attempt = 0; attempt < 8 and !bound; attempt++) {
+		bound = server.setup_local_server(port, 2, 4);
+		if (!bound) port++;
+	}
+	assert(bound, "a local server should bind a loopback port");
+	assert(server.active, "a bound server is active");
+	assert(!server.setup_local_server(port, 2, 4), "a server that is already set up cannot be set up again");
+	assert(server.set_bandwidth_limits(0, 0), "bandwidth limits can be set on a running server");
+	assert(client.setup_client(2, 4), "the client should be set up");
+	uint64 client_peer = client.connect("127.0.0.1", port);
+	assert(client_peer != 0, "the client should be given a peer id to wait on");
+	// Wait for the handshake, then keep the server's view of the peer.
+	uint64 server_peer = 0;
+	bool client_connected = false;
+	timer handshake;
+	while (handshake.elapsed < 10000 and (server_peer == 0 or !client_connected)) {
+		const network_event@ e = server.request(5);
+		if (e.type == event_connect) server_peer = e.peer_id;
+		const network_event@ c = client.request(5);
+		if (c.type == event_connect) client_connected = true;
+	}
+	assert(server_peer != 0, "the server should accept the connection and give it an id");
+	assert(client_connected, "the client should see the connection come up");
+	// Compression changes how packets are sent, so a message has to survive it.
+	server.packet_compression = true;
+	assert(server.packet_compression, "packet compression should be on");
+	assert(server.send_reliable(server_peer, "compressed hello", 0), "a compressed reliable send should be accepted");
+	string received;
+	timer arrival;
+	while (arrival.elapsed < 10000 and received.empty()) {
+		const network_event@ e = client.request(5);
+		if (e.type == event_receive) received = e.message;
+	}
+	assert(received == "compressed hello", "the client should receive the compressed message unchanged, got [" + received + "]");
+	server.packet_compression = false;
+	assert(!server.packet_compression, "packet compression should be off again");
+	// A broadcast goes to every connected peer, which is the peer id of 0.
+	assert(server.send(0, "to everyone", 0), "a broadcast should be accepted");
+	string broadcast;
+	timer broadcast_arrival;
+	while (broadcast_arrival.elapsed < 10000 and broadcast.empty()) {
+		const network_event@ e = client.request(5);
+		if (e.type == event_receive) broadcast = e.message;
+	}
+	assert(broadcast == "to everyone", "a broadcast should reach the connected client, got [" + broadcast + "]");
+	// The server reports the round trip time of its peer.
+	assert(server.get_peer_average_round_trip_time(server_peer) < 60000, "the server should report a plausible round trip time");
+	// Disconnecting from the server side has to reach the client as well.
+	assert(server.disconnect_peer(server_peer), "the server should be able to drop a peer");
+	bool disconnected = false;
+	timer goodbye;
+	while (goodbye.elapsed < 10000 and !disconnected) {
+		const network_event@ e = client.request(5);
+		if (e.type == event_disconnect) disconnected = true;
+	}
+	assert(disconnected, "the client should be told when the server drops it");
+	server.destroy();
+	client.destroy();
+	assert(!server.active and !client.active, "destroy should leave both network objects inactive");
+}

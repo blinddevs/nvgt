@@ -1,0 +1,59 @@
+// Tests the http_request and http_response packet layer by hand, which the old quick test did by printing to the clipboard. Everything here is built and parsed in memory, and the only connection attempt goes to a closed port on 127.0.0.1.
+void test_http_request_packet() {
+	http_request req(HTTP_GET, "/a/b.txt");
+	assert(req.method == HTTP_GET, "the method should be kept, got [" + req.method + "]");
+	assert(req.uri == "/a/b.txt", "the uri should be kept, got [" + req.uri + "]");
+	assert(req.host.empty(), "a new request has no host");
+	req.host = "example.com";
+	assert(req.host == "example.com", "the host should be settable");
+	req["User-Agent"] = "nvgt-test-script";
+	assert(req["user-agent"] == "nvgt-test-script", "a header should be readable back whatever its case");
+	datastream out;
+	assert(req.write(out), "a request should serialise into a datastream");
+	string text = out.str();
+	assert(text.starts_with("GET /a/b.txt HTTP/1.1\r\n"), "the request line should come first, got [" + text.substr(0, 32) + "]");
+	assert(text.find("Host: example.com") >= 0, "the host header should be written, got [" + text + "]");
+	assert(text.find("User-Agent: nvgt-test-script") >= 0, "a custom header should be written, got [" + text + "]");
+	assert(text.find("\r\n\r\n") >= 0, "the headers should end with a blank line");
+}
+
+void test_http_response_packet() {
+	// Building a response, as a server would.
+	http_response made(HTTP_NOT_FOUND, "Not Found");
+	assert(made.status == HTTP_NOT_FOUND, "the status should be kept");
+	assert(made.reason == "Not Found", "the reason should be kept, got [" + made.reason + "]");
+	made.content_type = "text/plain";
+	made.content_length = 9;
+	assert(made.has_content_length, "a response with a length should say so");
+	datastream out;
+	assert(made.write(out), "a response should serialise into a datastream");
+	string text = out.str();
+	assert(text.starts_with("HTTP/1.1 404 Not Found\r\n"), "the status line should come first, got [" + text.substr(0, 32) + "]");
+	assert(text.find("Content-Type: text/plain") >= 0, "the content type should be written, got [" + text + "]");
+	assert(text.find("Content-Length: 9") >= 0, "the content length should be written, got [" + text + "]");
+	// Parsing a response, as a client would, with the body left behind the headers.
+	datastream in;
+	in.write("HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\nnot found");
+	in.seek(0);
+	http_response parsed(HTTP_OK, "OK");
+	assert(parsed.read(in), "a raw response should parse from a datastream");
+	assert(parsed.status == HTTP_NOT_FOUND, "the parsed status should be 404");
+	assert(parsed.reason == "Not Found", "the parsed reason should be kept, got [" + parsed.reason + "]");
+	assert(parsed.content_type == "text/plain", "the parsed content type should be kept, got [" + parsed.content_type + "]");
+	assert(parsed.content_length == 9, "the parsed content length should be 9, got " + parsed.content_length);
+	assert(in.read(9) == "not found", "the body should follow the headers in the stream");
+}
+
+void test_https_client_closed_port() {
+	// The engine has no TCP server class, so the failure path is what can be checked locally.
+	https_client client("127.0.0.1", 1);
+	http_request req(HTTP_GET, "/");
+	bool threw = false;
+	datastream@ ds = null;
+	try {
+		@ds = client.send_request(req);
+	} catch {
+		threw = true;
+	}
+	assert(threw or @ds == null, "a request to a closed local port should not produce a stream");
+}
