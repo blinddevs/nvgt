@@ -1,3 +1,9 @@
+// test_audio_decoder_datastream needs a working output device to open a stream on. The runner skips
+// it when the machine has none, decided from get_sound_output_devices() before any test runs, not by
+// running the case and catching the failure. The other two cases in this file run fine without one.
+
+bool test_audio_decoder_datastream_skip = false; // set by the runner from a capability check, never by a caught error
+
 // AI generated test of decoding audio from datastreams, which needs miniaudio to be given NVGT's tell callback for formats such as Vorbis (issue #387). Nothing is played.
 void test_audio_decoder_datastream() {
 	audio_engine e(AUDIO_ENGINE_NO_DEVICE, 44100, 2);

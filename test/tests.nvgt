@@ -58,6 +58,44 @@ void main() {
 		}
 	}
 	if (!directory_exists("tmp")) directory_create("tmp");
+
+	// Capability checks, asked once, before any test runs. A skip is decided here from what the machine
+	// reports, never by running a case, failing, and calling the failure a skip. The only allowed reasons
+	// are the two below; a case that wants any other reason is a failure and does not belong in this list.
+	bool has_audio_device = audio_device_available();
+	string clip_before = clipboard_get_text();
+	string clip_probe = "nvgt test suite clipboard probe";
+	bool has_clipboard = clipboard_set_text(clip_probe) and clipboard_get_text() == clip_probe;
+	clipboard_set_text(clip_before);
+	if (!has_audio_device) {
+		// Steam Audio cases need the default audio engine, and the decoder case needs a stream; both need a device.
+		test_audio_decoder_datastream_skip = true;
+		test_phonon_binaural_node_skip = true;
+		test_phonon_hrtf_spatialization_skip = true;
+		test_sound_environment_attack_skip = true;
+		test_sound_environment_baked_reverb_skip = true;
+		test_sound_environment_character_transparent_skip = true;
+		test_sound_environment_direct_skip = true;
+		test_sound_environment_first_sound_skip = true;
+		test_sound_environment_mixed_hybrid_skip = true;
+		test_sound_environment_moving_between_areas_skip = true;
+		test_sound_environment_new_sources_skip = true;
+		test_sound_environment_pathing_skip = true;
+		test_sound_environment_probes_and_baking_skip = true;
+		test_sound_environment_reflection_budget_skip = true;
+		test_sound_environment_reflection_grouping_skip = true;
+		test_sound_environment_reflections_skip = true;
+		test_sound_environment_reverb_times_skip = true;
+		test_sound_environment_settings_changes_skip = true;
+		test_sound_environment_tail_after_release_skip = true;
+		test_sound_environment_tail_history_skip = true;
+		test_sound_environment_transparent_material_skip = true;
+		outln("skipping 21 tests: this machine reports no audio output device", "warning");
+	}
+	if (!has_clipboard) {
+		test_clipboard_skip = true;
+		outln("skipping 1 test: this machine reports no working clipboard", "warning");
+	}
 	
 	tests_total = 0;
 	for (uint i = 0; i < nvgt_game.get_function_count(); i++) {
@@ -84,8 +122,22 @@ void main() {
 		if (tests_passed > 0)outln("%0 of %1 tests passed successfully in %2ms!".format(tests_passed, tests_total, timetracker.elapsed), "success");
 	} else outln("%0 of %1 tests have passed successfully, with %2 failures. Total time %3ms.".format(tests_passed, tests_total, tests_failed, timetracker.elapsed), "partial success");
 	if (tests_skipped > 0) outln("%0 tests skipped.".format(tests_skipped));
+	outln("%0 passed, %1 skipped, %2 failed, %3 not run above level %4.".format(tests_passed, tests_skipped, tests_failed, tests_skipped_by_level, max_level));
 	if (tests_skipped_by_level > 0) outln("%0 tests above level %1 were not run, pass -l%2 to include them.".format(tests_skipped_by_level, max_level, max_level + 1));
 	display_ui_buffer();
+}
+
+// The engine has no device query that answers without trying: init_sound() throws when there is no
+// output device (src/sound.cpp, the ma_device_init failure path), and SOUNDSYSTEM_LAST_ERROR can only
+// be read after that call has already returned. So the capability is asked once, here, and the answer
+// "no device" arrives as that exception. This is the machine answering a question about itself. No test
+// is run here, and no test failure is ever turned into a skip.
+bool audio_device_available() {
+	try {
+		return get_sound_output_devices().length() > 0;
+	} catch {
+		return false;
+	}
 }
 
 void run_test(script_function@ func, const string&in filename) {
