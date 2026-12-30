@@ -307,12 +307,113 @@ bool generate_profile(const string& in filename) {
 	return success;
 }
 
-// wrappers for string_compress/decompress that use deflate.
+// string_compress/decompress.
+//
+// BGT does not use zlib for these. Its string_compress writes the same LZ77 it
+// uses for the module container: a leading escape byte, then literal bytes,
+// with the escape introducing either an escaped literal (escape, 0x00) or a
+// length/distance pair, both big-endian base-128 varints with the high bit
+// meaning "another byte follows". Matches may overlap the output cursor. The
+// stream ends with " <length>", a decimal repeating the uncompressed length,
+// which BGT strips.
+//
+// Answering string_decompress with zlib, as this include used to, threw on
+// every BGT-made string. It now decodes both.
 string string_compress(string str) {
 	return string_deflate(str, 9);
 }
+// Decodes BGT's LZ77 string format. Returns an empty string if comp is not one;
+// pass marker_out to learn whether the stream's trailing length marker was
+// found and agreed, which is how a caller can tell a real BGT stream from a
+// lucky parse.
+string bgt_string_decompress(const string& in comp, bool& marker_out, int64 expected = -1) {
+	marker_out = false;
+	if (comp.length() == 0) return "";
+	uint8 esc = character_to_ascii(comp[0]);
+	string dec = "";
+	uint64 n = comp.length();
+	uint64 p = 1;
+	while (p < n) {
+		uint8 c = character_to_ascii(comp[p]);
+		if (c != esc) {
+			dec += comp[p];
+			p++;
+			continue;
+		}
+		if (p + 1 >= n) return "";
+		if (character_to_ascii(comp[p + 1]) == 0) {
+			dec += ascii_to_character(esc);
+			p += 2;
+			continue;
+		}
+		uint64 length = 0;
+		uint8 b;
+		do {
+			if (p + 1 >= n) return "";
+			b = character_to_ascii(comp[p + 1]);
+			length = (length << 7) | (b & 0x7F);
+			p++;
+		} while ((b & 0x80) != 0);
+		p++;
+		uint64 dist = 0;
+		do {
+			if (p >= n) return "";
+			b = character_to_ascii(comp[p]);
+			dist = (dist << 7) | (b & 0x7F);
+			p++;
+		} while ((b & 0x80) != 0);
+		if (dist == 0 || dist > dec.length() || length == 0) return "";
+		for (uint64 i = 0; i < length; i++) dec += dec[dec.length() - dist];
+	}
+	int64 sp = dec.find_last(" ");
+	if (sp > 0) {
+		string tail = dec.substr(sp + 1);
+		bool digits = tail.length() > 0;
+		for (uint64 i = 0; i < tail.length(); i++) {
+			uint8 c = character_to_ascii(tail[i]);
+			if (c < 0x30 || c > 0x39) {
+				digits = false;
+				break;
+			}
+		}
+		if (digits) {
+			int64 declared = 0;
+			for (uint64 i = 0; i < tail.length(); i++) declared = declared * 10 + (character_to_ascii(tail[i]) - 0x30);
+			if (declared == sp) {
+				dec = dec.substr(0, sp);
+				marker_out = true;
+			}
+		}
+	}
+	if (expected >= 0 && int64(dec.length()) != expected) marker_out = false;
+	return dec;
+}
+string bgt_string_decompress(const string& in comp, int64 expected = -1) {
+	bool marker;
+	return bgt_string_decompress(comp, marker, expected);
+}
 string string_decompress(string str) {
-	return string_inflate(str);
+	// Empty is not corrupt. A script that passes a possibly-empty value is not
+	// making an error, and this returned "" long before the BGT decoder existed.
+	if (str.length() == 0) return "";
+	bool marker = false;
+	string dec = bgt_string_decompress(str, marker);
+	// A stream whose own length marker checks out is BGT's format; take it.
+	if (marker) return dec;
+	// Otherwise it may be the zlib this include used to write, or something a
+	// project made with string_deflate. Try that before giving up.
+	string z;
+	try {
+		z = string_inflate(str);
+	} catch {
+		z = "";
+	}
+	if (z != "") return z;
+	// No marker and no zlib. A marker-less parse can be a lucky read of
+	// arbitrary bytes, so it is not evidence of anything: refuse it rather than
+	// hand back whatever it produced.
+	throw("string_decompress: data is neither BGT LZ77 nor zlib deflate");
+	return "";
 }
 
 //key constants
