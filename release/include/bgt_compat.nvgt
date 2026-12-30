@@ -307,6 +307,28 @@ bool generate_profile(const string& in filename) {
 	return success;
 }
 
+// BGT's sound device functions. The engine calls these sound_output_devices
+// and sound_output_device; ports call them by the BGT names, so these are the
+// BGT spellings of the same two properties.
+string[]@ list_sound_devices() {
+	string[]@ r = array<string>();
+	for (uint i = 0; i < sound_output_devices.length(); i++) r.insert_last(sound_output_devices[i]);
+	return r;
+}
+// Switches the output device to the given index into list_sound_devices(), or
+// to the system default for -1. Returns false for an index that does not
+// exist, and for a switch the engine could not carry out, so a port that
+// checks the result is told the truth rather than being told "probably".
+bool open_sound_device(int device) {
+	if (device < -1 || device >= int(sound_output_devices.length())) return false;
+	if (device == -1) {
+		sound_output_device = -1;
+		return true;
+	}
+	if (sound_output_device == device) return true;
+	sound_output_device = device;
+	return sound_output_device == device;
+}
 // string_compress/decompress.
 //
 // BGT does not use zlib for these. Its string_compress writes the same LZ77 it
