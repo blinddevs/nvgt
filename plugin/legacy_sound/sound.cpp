@@ -114,7 +114,15 @@ BOOL init_sound(unsigned int dev) {
 	BASS_SetConfig(BASS_CONFIG_UPDATEPERIOD, 50);
 	BASS_SetConfig(BASS_CONFIG_UPDATETHREADS, 8);
 	BASS_SetConfig(BASS_CONFIG_UNICODE, TRUE);
-	if (BASS_Init(dev, 44100, 0, NULL, NULL))
+	if (!BASS_Init(dev, 44100, 0, NULL, NULL)) {
+		// No output device: a server, a container, a CI machine, or a desktop whose sound card is gone. BASS
+		// refuses to initialise at all, and every later call fails, so a BGT project cannot even load a sound
+		// to read its length. Retrying with BASS_DEVICE_NOSOUND gives an initialised mixer with no output:
+		// sounds load, decode and report their length, they are simply never heard. Same choice the engine's
+		// own sound system makes when it has no device.
+		BASS_Init(dev, 44100, BASS_DEVICE_NOSOUND, NULL, NULL);
+	}
+	if (BASS_GetDevice() != 0 || BASS_ErrorGetCode() == BASS_OK)
 		sound_initialized = TRUE;
 	if (sound_initialized) {
 		if (!BASS_PluginLoad("lib\\bassflac", 0))
