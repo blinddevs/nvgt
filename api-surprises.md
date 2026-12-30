@@ -92,6 +92,25 @@ string is built rather than to add a chord API to the engine. A second or third 
 implementation. Evidence for the two signatures is bgt-decomp-tools tests/test_tonvgt.py, class
 StringifiedNumberTests, which states both side by side.
 
+## BGT's dll.call returns a dictionary, and NVGT's returns a var that cannot hold one
+
+BGT's `dll::call(signature, ...)` returned a `dictionary@` of the call's out parameters. NVGT's `library::call(const string&in sig, ?&in...)`
+returns a `var@` holding the function's return value, and a `var` in this engine is a Poco dynamic value: a number, a string, a
+bool. It cannot hold a script object handle, so a dictionary cannot be in it and there is no way to get one out.
+
+Why it is surprising: the decompiled shape `@dict = dll.call(...)` looks like a rename away from working, and it is not.
+`cast<dictionary@>` reports "no conversion available" because there is nothing to convert, and the probe that looks for
+`get_dictionary`, `to_dictionary`, `get_object`, `opCast` or `type_id` on `var` finds none of them because `var` is not a
+container.
+
+What it costs: four folders in the ported-games collection stop at this call shape, and each needs a per-call-site rewrite
+rather than one mechanical pass: declare the values the game read out of the dictionary, pass them as arguments, and treat
+the var as the return value only. Where the C function writes through a pointer, the script has to own a buffer and read it
+afterwards, because reference arguments are not written back either.
+
+Recorded from the porting lane's compile probes, and from the converter's own note, which says the same thing in its own
+words: NVGT's `library::call` "returns var@ where BGT's returns dictionary@".
+
 ## Packet compression is negotiated at connect, and a mismatch fails silently
 
 `network.packet_compression = true` calls `enet_host_compress_with_range_coder`, a host setting that ENet

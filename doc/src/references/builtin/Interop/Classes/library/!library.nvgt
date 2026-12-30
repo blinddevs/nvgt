@@ -1,0 +1,22 @@
+/**
+	Load a shared library and call functions from it by signature.
+	library();
+	## Remarks:
+		load() takes a filename and returns whether it opened. Once loaded, get() looks a function up by its C signature and returns a library_function@, or call() does the lookup and the call in one step.
+
+		call() takes the signature first and then the arguments the C function expects, and returns the function's return value. Nothing is written back into your arguments: the engine reads each value, makes the call, and wraps the result in a var@. A var@ holds a dynamic value, a number or a string, and cannot hold a script object handle, so it cannot carry a dictionary, an array or any other object back to the script. If the C function writes its results through pointers, pass a memory_buffer the script owns and read the buffer afterwards.
+
+		This is the engine's replacement for BGT's `dll` object, and the two do not behave the same way. BGT's `dll::call` returned a dictionary of the out parameters, so a ported BGT script that assigns `dictionary@ d = dll.call(...)` has to be rewritten: declare the values the game read out of the dictionary, pass them as arguments, and use the var@ only for the function's return value.
+
+		Signatures are written as C declarations, such as "int add(int, int)" or "const char* greet(const char*)". Supported argument and return types are the primitive integer and floating point types, bool, char*, wchar_t* and void.
+	## Example:
+	```
+	library lib;
+	if (!lib.load("example")) {
+		alert("Library", "Could not load example: " + lib.error);
+		return;
+	}
+	var@ result = lib.call("int add(int, int)", 2, 3);
+	alert("Result", result.getInt());
+	```
+*/
