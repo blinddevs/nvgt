@@ -1,4 +1,4 @@
-name: nightly level 3 suite
+name: level 3 suite
 
 # The build workflows run the engine's test suite at its default level, which leaves the 15 level-3 cases -
 # the Steam Audio environment simulations, the network timeout cases and the large-string split - never running
@@ -6,21 +6,29 @@ name: nightly level 3 suite
 # breaks over time: a dependency that moved, a simulation that drifted, a timeout that stopped timing out.
 #
 # Measured on 30 December 2026 against the Linux build of de7ba2b, NVGT 0.90.0-dev built 29 December 2026, on a
-# machine with an audio device: the fifteen cases come to about 93 seconds of test time between them, the four
-# slowest being sound_environment_pathing 33.9s, sound_environment_baked_reverb 19.3s,
-# sound_environment_first_sound 10.1s and sound_environment_probes_and_baking 9.1s. With the rest of the suite
-# a full -l3 run is around two minutes, which is why this is a nightly and not a per-push job: it is affordable
-# once a day and wasteful on every push.
+# machine with an audio device: the fifteen cases come to about 93 seconds of test time, so a full -l3 run is
+# around two minutes with the rest of the suite. They are not uniformly slow, and that matters when this job
+# starts creeping: eight of the fifteen are under a second, and four are nearly the whole cost -
+# sound_environment_pathing 33.9s, sound_environment_baked_reverb 19.3s, sound_environment_first_sound 10.1s,
+# sound_environment_probes_and_baking 9.1s. If this job slows down, look there first.
+#
+# It runs on both triggers on purpose, because there are two kinds of drift. A push to main catches the drift
+# our own commits cause, at the moment they cause it, while the commit that did it is the obvious suspect. The
+# weekly run catches the other kind, which nothing in this repository caused: a runner image updated, a vcpkg
+# dependency resolving differently, a toolchain moving underneath us. Nightly would pay daily for something
+# that mostly changes weekly.
 #
 # This is deliberately a separate workflow rather than a schedule on linux-build.yml. The build workflows are
 # the gate, and a scheduled run must not be able to change how the gate behaves. If this one goes red, the
 # answer is to read its log, not to weaken the build job.
 
 on:
+  push:
+    branches: ["main"]
   schedule:
-    # 03:10 UTC, which is 08:40 in India, so a red nightly is waiting when the day starts rather than at
-    # three in the morning.
-    - cron: "10 3 * * *"
+    # Mondays at 03:10 UTC, which is 08:40 in India, so a red run is waiting when the week starts rather than
+    # in the middle of the night.
+    - cron: "10 3 * * 1"
   workflow_dispatch:
 
 concurrency:
