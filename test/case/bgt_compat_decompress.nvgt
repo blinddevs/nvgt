@@ -1,0 +1,46 @@
+// BGT shipped string_compress and string_decompress, and projects store data with them. NVGT's own pair is
+// string_deflate and string_inflate, and bgt_compat wraps those under the BGT names. That is only correct for
+// data this engine compressed itself: a BGT project's saved file, or a payload arriving over the network,
+// was compressed by BGT, whose format is its own LZ77 stream and not zlib.
+//
+// What this case asserts today: the zlib half works, both for a stream this engine made and for one it did
+// not make, and garbage is refused with an exception instead of being handed back as if it were text.
+//
+// What it does not assert yet: the LZ77 half. That needs a payload produced by BGT's own string_compress with
+// its plaintext known, and there is none in this repository, so a case that claimed to test it would be
+// testing whatever this build happens to do. When one is available it belongs here as a third check.
+#include "bgt_compat.nvgt"
+
+void test_bgt_compat_decompress() {
+	// 1. A stream this engine compressed comes back unchanged, including repeated text, which is what a
+	// compressor is for and where a broken wrapper shows up first.
+	string plain = "iron ring, iron ring, iron ring, and a sentence that does not repeat much at all.";
+	string packed = string_compress(plain);
+	assert(packed.length() > 0, "string_compress returned nothing for a sentence");
+	assert(packed != plain, "string_compress returned the input unchanged, so nothing was compressed");
+	assert(string_decompress(packed) == plain, "string_decompress did not give back what string_compress was handed");
+
+	// 2. A stream this engine did not make. This is Python's zlib.compress(level 9) of the sentence below,
+	// written out as hex so the case carries the bytes rather than a compression routine it would be testing
+	// against itself.
+	string expected = "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. ";
+	string foreign = hex_to_string("78da0bc94855282ccd4cce56482aca2fcf5348cbaf50c82acd2d2856c82f4b2d5228014ae72456552aa4e4a7eb2984d04c3100f93c3076");
+	assert(string_decompress(foreign) == expected, "a zlib stream made outside this engine did not decode to its known plaintext");
+
+	// 3. Bytes that are not a compressed stream are refused. Handing back an empty string or the input would
+	// look like a successful decode to a caller that then parses it, which is worse than an exception.
+	bool threw = false;
+	string why = "";
+	try {
+		string rubbish = string_decompress("this is not a compressed stream, it is a sentence about one");
+		why = "returned " + rubbish.length() + " bytes instead of throwing";
+	} catch {
+		threw = true;
+	}
+	assert(threw, "string_decompress accepted bytes that are not a compressed stream: " + why);
+
+	// Empty input is deliberately not asserted. Today it comes back as an empty string rather than throwing,
+	// and both answers are defensible: nothing in, nothing out, or "that is not a stream". Whatever the engine
+	// settles on, it should be settled on purpose, so this case leaves it alone rather than freezing today's
+	// accident into a gate.
+}
