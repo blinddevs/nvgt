@@ -92,6 +92,17 @@ string is built rather than to add a chord API to the engine. A second or third 
 implementation. Evidence for the two signatures is bgt-decomp-tools tests/test_tonvgt.py, class
 StringifiedNumberTests, which states both side by side.
 
+## The legacy sound plugin cannot load a sound without an output device
+
+With no sound card the plugin initialises BASS and then fails at stream creation, so `sound::load` returns false
+and a port on a server or a CI runner cannot load a sound even to read its length. The pack path is unaffected:
+a pack builds and reads back fine, which is what the acceptance test proves on a headless machine.
+
+Possible improvement, deliberately not made: create streams with `BASS_STREAM_DECODE` when there is no device, so
+a headless program can load and inspect sounds. It is not free. Decoding without playback changes how the
+plugin's streams are fed, and every playback path would need to know which kind it has. Nobody should do it for
+its own sake; it is the answer if a server ever needs to load sounds rather than play them.
+
 ## BGT's dll.call returns a dictionary, and NVGT's returns a var that cannot hold one
 
 BGT's `dll::call(signature, ...)` returned a `dictionary@` of the call's out parameters. NVGT's `library::call(const string&in sig, ?&in...)`
