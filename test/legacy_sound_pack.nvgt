@@ -1,3 +1,4 @@
+#pragma plugin legacy_sound // static in this configuration, so this activates the plugin that is already in the binary
 // Acceptance test for the legacy sound configuration (legacy_sound=1).
 //
 // The point of that configuration is that a BGT project can load a pack and play out of it. So this does
