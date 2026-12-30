@@ -6,9 +6,11 @@
 // What this case asserts today: the zlib half works, both for a stream this engine made and for one it did
 // not make, and garbage is refused with an exception instead of being handed back as if it were text.
 //
-// What it does not assert yet: the LZ77 half. That needs a payload produced by BGT's own string_compress with
-// its plaintext known, and there is none in this repository, so a case that claimed to test it would be
-// testing whatever this build happens to do. When one is available it belongs here as a third check.
+// What it did not assert until now: the LZ77 half. That needed a payload produced by BGT's own
+// string_compress with its plaintext known, and there was none in this repository. There is one now: the
+// 82-byte base64 blob two ported games carry in a global initialiser (after-the-end and era-of-nights,
+// globals.nvgt:317 and :301), which BGT's decoder turns into exactly 1044 bytes of WAV. Check 4 asserts
+// that, so the BGT half is tested against a stream this engine did not make rather than against itself.
 #include "bgt_compat.nvgt"
 
 void test_bgt_compat_decompress() {
@@ -38,6 +40,16 @@ void test_bgt_compat_decompress() {
 		threw = true;
 	}
 	assert(threw, "string_decompress accepted bytes that are not a compressed stream: " + why);
+
+	// 4. The LZ77 half, against a payload BGT itself produced. Its plaintext is a 1044 byte WAV: RIFF, PCM,
+	// mono, 1000 Hz, 8 bit. BGT's stream also carries a trailing " <length>" marker, which the decoder strips,
+	// so the length is the assertion that the marker was consumed rather than left in the data.
+	string bgt = string_base64_decode("AlJJRkYMBAAAV0FWRWZtdCAQAAAAAQABAOgDAAIEBAABAAgAZGF0YQIEDICAgIACBAQCCAgCEBACICACQEACgQCBAAKCAIIAAoNog2ggMTA0NA==");
+	string wav = string_decompress(bgt);
+	assert(wav.length() == 1044, "the BGT LZ77 payload did not decode to 1044 bytes, got " + wav.length());
+	assert(wav.substr(0, 4) == "RIFF", "the BGT LZ77 payload did not decode to a RIFF header");
+	assert(wav.substr(8, 4) == "WAVE", "the BGT LZ77 payload did not decode to a WAVE header");
+	assert(wav.substr(wav.length() - 5) != " 1044", "the stream's trailing length marker was left in the decoded data");
 
 	// Empty input is deliberately not asserted. Today it comes back as an empty string rather than throwing,
 	// and both answers are defensible: nothing in, nothing out, or "that is not a stream". Whatever the engine
