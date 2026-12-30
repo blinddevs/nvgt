@@ -20,6 +20,7 @@ Some functions which have the same name as those in BGT work slightly differentl
 * Data encrypted with BGT cannot be decrypted with NVGT, and vice versa.
 * The `sound::stream()` method does exist in NVGT, but it's simply an alias to `sound::load()`. For this reason it is recommended that you change all your `stream()` calls to `load()` instead. The `load` function performs an  efficient combination of streaming and preloading by default.
 * `load()` contains a second optional argument to pass a pack file. `set_sound_storage()` is no longer used for the moment. However, you can set `sound_pool.pack_file` or even the global `sound_default_pack` property to a pack handle to get a similar effect.
+* BGT's third argument to `sound::load()` was `allow_preloads`. It defaults to on for desktop and off on mobile. The new sound system has no preload concept, so the argument simply disappears and can be dropped from the call.
 * Take care to check any method calls using the `tts_voice` object as a few methods such as `set_voice` have changed from their BGT counterparts.
 * When splitting a string, matching against \r\n is advised as BGT handles this differently. This will result in not having spurious line breaks at the ends of split text.
 * The `settings` object no longer writes to the registry, but instead has been replaced by the settings.nvgt include which wraps the previous settings object API, but instead writes to configuration files in various formats.
