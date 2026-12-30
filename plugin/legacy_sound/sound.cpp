@@ -42,6 +42,16 @@
 #define riffheader_impl
 #include "riffheader.h"
 #include "sound.h"
+
+// The BASS header this project builds against predates this flag, so it is not declared there. un4seen
+// documents BASS_DEVICE_NOSOUND as initialising BASS without allocating a device, which is what lets a
+// program decode and inspect sounds on a machine with no sound card. If the value is wrong for the library
+// in use, BASS_Init simply fails the way it did before and nothing is worse.
+#ifndef BASS_DEVICE_NOSOUND
+#define NVGT_BASS_DEVICE_NOSOUND 0x100000
+#else
+#define NVGT_BASS_DEVICE_NOSOUND BASS_DEVICE_NOSOUND
+#endif
 #include <scriptarray.h>
 #include <system_error>
 #include <fast_float/fast_float.h>
@@ -122,7 +132,7 @@ BOOL init_sound(unsigned int dev) {
 		// to read its length. Retrying with BASS_DEVICE_NOSOUND gives an initialised mixer with no output:
 		// sounds load, decode and report their length, they are simply never heard. Same choice the engine's
 		// own sound system makes when it has no device.
-		sound_initialized = BASS_Init(dev, 44100, BASS_DEVICE_NOSOUND, NULL, NULL)? TRUE : FALSE;
+		sound_initialized = BASS_Init(dev, 44100, NVGT_BASS_DEVICE_NOSOUND, NULL, NULL)? TRUE : FALSE;
 	}
 	if (sound_initialized) {
 		if (!BASS_PluginLoad("lib\\bassflac", 0))
