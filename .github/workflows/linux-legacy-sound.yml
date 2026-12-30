@@ -82,8 +82,13 @@ jobs:
       run: |
         cd release
         ./nvgt ../test/legacy_sound_pack.nvgt
-        cat legacy_test.out
-        tail -n 1 legacy_test.out | grep -q "^LEGACY PACK OK$" || { echo "the legacy pack acceptance test did not pass" >&2; exit 1; }
+        # The engine makes the script's own folder the working directory, so the file the test writes lands
+        # beside the script rather than in release/. Check both rather than assume which, because assuming is
+        # what made this job red with no output to show for it.
+        OUT=legacy_test.out
+        [ -f "$OUT" ] || OUT=../test/legacy_test.out
+        cat "$OUT"
+        tail -n 1 "$OUT" | grep -q "^LEGACY PACK OK$" || { echo "the legacy pack acceptance test did not pass" >&2; exit 1; }
     # A tarball rather than the bare directory: an artifact made of files loses the executable bit, so
     # every consuming workflow would have to remember to chmod +x the compiler before it could run it.
     # tar keeps the mode, and one file is easier to fetch than a tree.
