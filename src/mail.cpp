@@ -11,6 +11,7 @@
  */
 
 #include "mail.h"
+#include "internet.h"
 
 #include <Poco/Exception.h>
 #include <Poco/Net/FilePartSource.h>
@@ -19,6 +20,7 @@
 #include <Poco/Net/NetException.h>
 #include <Poco/Net/SMTPClientSession.h>
 #include <Poco/Net/SecureSMTPClientSession.h>
+#include <Poco/Net/SSLException.h>
 #include <Poco/Net/SecureStreamSocket.h>
 #include <Poco/Net/StringPartSource.h>
 #include <Poco/Path.h>
@@ -416,7 +418,12 @@ public:
 	bool connect() {
 		try {
 			close();  // Close any existing connection
-			if (m_use_ssl && m_port == 465) m_session = new SecureSMTPClientSession(SecureStreamSocket(SocketAddress(m_host, m_port), m_host)); // Implicit TLS, the connection is encrypted from the very first byte.
+			if (m_use_ssl && m_port == 465) { // Implicit TLS, the connection is encrypted from the very first byte.
+				SecureStreamSocket socket(SocketAddress(m_host, m_port), m_host);
+				std::string certificate_error;
+				if (!nvgt_verify_peer_certificate(m_host, socket, certificate_error)) throw SSLException(certificate_error); // Poco checks the chain; this checks that the certificate belongs to the server that was asked for.
+				m_session = new SecureSMTPClientSession(socket);
+			}
 			else if (m_use_ssl) m_session = new SecureSMTPClientSession(m_host, m_port);
 			else m_session = new SMTPClientSession(m_host, m_port);
 			m_session->login(m_host);

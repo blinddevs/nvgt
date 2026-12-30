@@ -15,4 +15,12 @@
 #include <string>
 #include <angelscript.h>
 
+namespace Poco { namespace Net { class SecureStreamSocket; } }
+
 void RegisterInternet(asIScriptEngine* engine);
+
+// Checks that the certificate a TLS connection presented was issued for the host it was asked for, using the same rule
+// as the https client: a wildcard covers one label. Returns true when it matches, or when verification is switched off
+// with ssl_verify_certificates; otherwise returns false and puts the reason in error. Used by the TLS paths the engine
+// builds itself rather than by Poco, so the name check is not left to Poco's wildcard matching.
+bool nvgt_verify_peer_certificate(const std::string& host, Poco::Net::SecureStreamSocket& socket, std::string& error);
