@@ -393,6 +393,9 @@ string bgt_string_decompress(const string& in comp, int64 expected = -1) {
 	return bgt_string_decompress(comp, marker, expected);
 }
 string string_decompress(string str) {
+	// Empty is not corrupt. A script that passes a possibly-empty value is not
+	// making an error, and this returned "" long before the BGT decoder existed.
+	if (str.length() == 0) return "";
 	bool marker = false;
 	string dec = bgt_string_decompress(str, marker);
 	// A stream whose own length marker checks out is BGT's format; take it.
