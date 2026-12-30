@@ -1,0 +1,48 @@
+// BGT's string_compress does not write zlib. Its format is the LZ77 stream BGT also uses for its module
+// container: a leading escape byte, then literal bytes, with the escape introducing either an escaped literal
+// (escape, 0x00) or a length/distance pair, both big-endian base-128 varints whose high bit means another
+// byte follows. Matches may overlap the output cursor. The stream ends with " <length>", a decimal repeating
+// the uncompressed length, which BGT strips.
+//
+// The payloads below are built here by hand from that description, not produced by this engine's compressor,
+// so the case is not the code checking itself. Each one is short enough to work out on paper, and the comment
+// on each says what it holds.
+#include "bgt_compat.nvgt"
+
+void test_bgt_compat_lz77() {
+	// 1. Literals only. Escape 0x01, then "hello" (no byte of it is the escape), then the trailing marker
+	// " 5": the space at index 5, and the decimal 5 agreeing with it.
+	string literals = hex_to_string("0168656c6c6f2035");
+	assert(string_decompress(literals) == "hello", "a BGT stream of literals did not decode, got '" + string_decompress(literals) + "'");
+
+	// 2. A match that overlaps the output cursor. Escape 0x01, literals "ab", then a length/distance pair of
+	// 6 and 2, which copies six bytes from two back - "ab" twice more and then the start of that again -
+	// giving "abababab", then the marker " 8".
+	string match = hex_to_string("0161620106022038");
+	assert(string_decompress(match) == "abababab", "a BGT overlapping match did not decode, got '" + string_decompress(match) + "'");
+
+	// 3. An escaped escape byte. Escape 0x01, then the pair (0x01, 0x00), which is the escape written as a
+	// literal, then the marker " 1" for the single byte.
+	string escaped = hex_to_string("0101002031");
+	string escaped_out = string_decompress(escaped);
+	assert(escaped_out.length() == 1, "an escaped escape byte should decode to one byte, got " + escaped_out.length());
+	assert(character_to_ascii(escaped_out[0]) == 1, "an escaped escape byte should decode to the escape itself, got " + character_to_ascii(escaped_out[0]));
+
+	// 4. A stream in this format with its length marker wrong is not a BGT stream, and it is not zlib either,
+	// so it must be refused rather than parsed as whatever the bytes happened to produce. Here the text says
+	// "hello" but the marker claims 9.
+	string wrong_marker = hex_to_string("0168656c6c6f2039");
+	bool threw = false;
+	try {
+		string decoded = string_decompress(wrong_marker);
+		assert(false, "a stream with a length marker that disagrees with its text was accepted and produced '" + decoded + "'; a lucky parse is not a decode");
+	} catch {
+		threw = true;
+	}
+	assert(threw, "a stream with a wrong length marker should be refused");
+
+	// 5. zlib still works, because this include used to write it and projects have data in it. A round trip
+	// through string_compress and string_decompress is the shortest way to say so.
+	string plain = "a sentence that goes through the compressor and comes back";
+	assert(string_decompress(string_compress(plain)) == plain, "the zlib path stopped working when the BGT format was added");
+}
