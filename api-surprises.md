@@ -85,6 +85,24 @@ initialising an engine, leaving any failure in `SOUNDSYSTEM_LAST_ERROR`, would a
 BGT ports something to sit on, and would let this suite decide whether to skip a device case by reading a
 list rather than by catching a throw.
 
+## BGT's tone_synth takes frequencies as text, and can take several at once
+
+BGT's signature is `bool freq_ms(string& in, double& in)`; NVGT's is `bool freq_ms(double freq, int ms)`. So a BGT
+program passes the frequency as a string, and it can pass several of them in one call, separated by commas. NVGT
+takes one number and hands it straight to the tone generator, so a multi-tone call has nowhere to go.
+
+Why it is surprising: it looks like a type difference and is really a feature difference. The converter can unwrap a
+stringified single number exactly (`("" + 440)` becomes `440`), which is why most ports never notice; a real
+concatenation of several frequencies is left alone and reported, and then does not compile.
+
+Where it shows: beatstar-pro-1-3 builds a `string freqs` at includes/classes/soundtrack.nvgt:20-44 by appending note
+frequencies with ", " between them, and passes it to `synth.freq_ms(freqs, 180.0)` at :344 and :360.
+
+Not implemented, on purpose: one game needs it, and the honest fix for that game is to change how its frequency
+string is built rather than to add a chord API to the engine. A second or third game needing it would earn the
+implementation. Evidence for the two signatures is bgt-decomp-tools tests/test_tonvgt.py, class
+StringifiedNumberTests, which states both side by side.
+
 ## Packet compression is negotiated at connect, and a mismatch fails silently
 
 `network.packet_compression = true` calls `enet_host_compress_with_range_coder`, a host setting that ENet
