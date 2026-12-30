@@ -73,10 +73,12 @@ jobs:
         ls -l release
     # Not continue-on-error: a suite that crashes or fails has to make this job red. It used to be allowed
     # to fail, which meant a crashed suite and a green step looked the same from the outside.
-    # The acceptance test for this configuration: it loads a pack through the legacy path and plays a sound
-    # out of it. The job is red unless the last line the test writes is LEGACY PACK OK, so a test that
-    # reports a failure only into a log does not pass quietly.
-    - name: acceptance test - load a pack and play from it
+    # The acceptance test for this configuration: it builds a pack through the legacy pack object, reads it
+    # back, and asserts loading and playing a sound only when asked to with expect_playback, which this job
+    # does not pass because a GitHub runner has no working sound card. The job is red unless the last line
+    # the test writes is LEGACY PACK OK, so a test that reports a failure only into a log does not pass
+    # quietly. The playback half is proven on a machine with sound, not here.
+    - name: acceptance test - pack path, and playback when the machine has sound
       run: |
         cd release
         ./nvgt ../test/legacy_sound_pack.nvgt
