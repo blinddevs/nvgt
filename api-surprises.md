@@ -50,40 +50,29 @@ read-past-the-end guarded only by an assumption about the dependency's output le
 buffer one byte longer than the limit passed in, or `strnlen` against the same limit, and it costs
 nothing.
 
-## get_sound_output_devices throws when there is no device
+## get_sound_output_devices used to throw when there is no device
 
-Asking for the device list is also the call that initialises the sound engine, and when no output device
-can be opened it throws ("failed to initialize sound engine device -401", with SOUNDSYSTEM_LAST_ERROR set
-to -401, "Failed to open backend device") instead of returning an empty list. The graceful empty-list path
-in that function only runs when initialisation fails in some other way.
+Fixed, kept here because the behaviour was surprising enough to be worth remembering. Asking for the device
+list is also the call that initialises the sound engine, and when no output device could be opened it threw
+("failed to initialize sound engine device -401") instead of returning an empty list, so a program on a
+server, a container or a CI machine could not start at all, let alone ask what devices exist.
 
-Why it is defensible: the function cannot list devices it could not initialise for.
+It now starts with an engine that has no device: sounds can be created, mixed, panned and read from, they
+are simply never heard, the device list comes back empty, and the reason is readable in
+SOUNDSYSTEM_LAST_ERROR. The error is re-asserted after the engine initialises, because the resource manager
+and engine initialisations that follow each write their own successful result into the same variable, which
+had left the property reading 0 on Windows and the device error on Linux for the same machine.
 
-Why it is surprising: "which devices are there?" is a question a program should be able to ask on a
-machine with none, and the answer arrives as an exception that has to be caught and inspected. Returning
-an empty array, and leaving the reason in SOUNDSYSTEM_LAST_ERROR, would answer it without losing anything.
+## Sound device enumeration exists, under different names from BGT's
 
-Candidate for a change, not changed here: it alters what existing programs see. Recorded while making the
-suite's device-dependent cases skip on a detected capability (`test/tests.nvgt`, `audio_device_available`),
-which is why that probe has to catch and check the code rather than read an empty list.
+Corrected: an earlier version of this file said the engine had no device enumeration. It does.
+`sound_output_devices` and `sound_input_devices` are `const string[]` lists of names, and
+`sound_output_device` is an index into the first of them, settable at runtime to switch devices.
 
-## There is no sound device enumeration
-
-This one is a gap rather than a behaviour: the engine has no call that returns the list of output or input
-devices, so a program cannot ask what devices exist. `get_sound_output_devices` reads like that call and is
-not it, because it initialises the engine first and throws on a machine with no device (previous entry).
-
-What that costs: BGT's `open_sound_device`, `close_sound_device` and `list_sound_devices` have nothing
-underneath them in NVGT, so a port that enumerates devices stops at the first of the three and cannot be
-converted into a different enumeration, because there is none. The ported-games collection records that in
-`KNOWN-FAILURES.txt` for bluesky, the first folder to prove it; beyond-the-bullet reaches the same wall
-behind a different first error.
-
-Why it is worth fixing: "which devices are there?" is a question a program should be able to ask, and on a
-machine with none the honest answer is an empty list. A device enumeration call that lists devices without
-initialising an engine, leaving any failure in `SOUNDSYSTEM_LAST_ERROR`, would answer it, would give those
-BGT ports something to sit on, and would let this suite decide whether to skip a device case by reading a
-list rather than by catching a throw.
+What was actually missing was BGT's names for them, which is why ports hit a wall: `list_sound_devices` and
+`open_sound_device` had nothing under them, so bluesky and beyond-the-bullet stopped there. Those two now
+exist in bgt_compat.nvgt as the BGT spellings of the two properties, with `open_sound_device` returning
+false for an index that does not exist and for a switch the engine could not carry out.
 
 ## BGT's tone_synth takes frequencies as text, and can take several at once
 
