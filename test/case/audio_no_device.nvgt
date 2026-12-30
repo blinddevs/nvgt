@@ -1,0 +1,50 @@
+// A machine with no usable output device is not an exotic case: it is every CI runner, every container and
+// every server. The engine used to refuse to start there, throwing "failed to initialize sound engine device
+// -401" out of the sound system's own construction, which took the whole program down before a line of script
+// ran. A project that only wanted to play a menu click would not start at all.
+//
+// What the engine promises instead: the device question always answers (with an empty list rather than an
+// exception), a sound object can still be created, loaded, mixed and read, and the mixer's error stays
+// readable so a script that cares can tell it is running silently.
+//
+// This case asserts the promise, not the machine. On a box with speakers it passes because everything works;
+// on a box without, it passes because the engine says so and carries on. Either way, what it forbids is the
+// throw.
+void test_audio_no_device() {
+	// 1. Asking about output devices answers. On a machine with no device the answer is an empty list after
+	// the fallback, and an exception before it. This is the whole point of the case.
+	const string[]@ devices = null;
+	bool asked = false;
+	try {
+		@devices = get_sound_output_devices();
+		asked = true;
+	} catch {
+		assert(false, "asking for the output devices threw instead of answering: " + get_exception_info() + ". A machine with no sound device must still be able to ask.");
+	}
+	assert(asked and @devices != null, "the device list came back null; it should be an empty list when there is no device");
+
+	// 2. PCM can be loaded from memory and measured. This is the mixing path, and it must work silently: it is
+	// what a game does with its sounds when nobody can hear them. Half a second of 16-bit mono at 22050 Hz.
+	sound s;
+	int16[] pcm;
+	pcm.resize(11025);
+	for (uint i = 0; i < pcm.length(); i++) pcm[i] = int16((i % 100) - 50);
+	bool loaded = s.load_pcm(pcm, 22050, 1);
+	assert(loaded, "loading PCM from memory should succeed with no audio device; the mixer has nowhere to send it, but the sound still exists");
+	assert(s.length > 0, "a sound loaded from PCM should report a length even with no device, got " + s.length);
+
+	// 3. With a sound behind it, the ordinary properties set and read back. A loaded sound is the only state in
+	// which these are meaningful; on a bare unloaded sound they read nan, which is why the order here matters.
+	s.volume = -6.0;
+	s.pan = 0.25;
+	s.pitch = 1.5;
+	assert(s.volume == -6.0, "a sound's volume should read back what was set with no device present, got " + s.volume);
+	assert(s.pan == 0.25, "a sound's pan should read back what was set with no device present, got " + s.pan);
+	assert(s.pitch == 1.5, "a sound's pitch should read back what was set with no device present, got " + s.pitch);
+
+	// Not asserted: the sound system's own error code when there is no device. Measured on this change, it is
+	// -401 on Linux and 0 on Windows for the same no-device machine, so pinning it here would make the case fail
+	// on one platform for a reason that is not about whether the engine starts. The difference is worth settling
+	// in the engine - a script that wants to know it is running silently should get the same answer everywhere -
+	// but the case that settles it should be written once the engine has decided, not to freeze today's split.
+}
