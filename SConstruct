@@ -78,6 +78,11 @@ env["PLUGIN_DEST_DIR"] = "#release/lib_android" if env["NVGT_TARGET"] == "androi
 # plugins
 static_plugins = []
 static_plugins_object = None
+# A configuration where the legacy sound plugin owns the sound model: the engine leaves sound, mixer and the
+# sound globals to it, and the plugin is linked in statically so the product is still one executable.
+if ARGUMENTS.get("legacy_sound", "0") == "1":
+	env.Append(CPPDEFINES = ["NVGT_LEGACY_SOUND_MODEL"])
+	static_plugins.append("legacy_sound")
 plugin_env = env.Clone()
 if  ARGUMENTS.get("no_plugins", "0") == "0":
 	try:
