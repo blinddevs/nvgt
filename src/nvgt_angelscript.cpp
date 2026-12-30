@@ -516,12 +516,14 @@ int ConfigureEngine(asIScriptEngine *engine) {
 	engine->BeginConfigGroup("xplatform");
 	RegisterXplatform(engine);
 	engine->EndConfigGroup();
+#ifndef NVGT_LEGACY_SOUND_MODEL
 	engine->SetDefaultAccessMask(NVGT_SUBSYSTEM_SOUND);
 	engine->BeginConfigGroup("sound");
 	system_namespace("sound");
 	RegisterSoundsystem(engine);
 	system_namespace();
 	engine->EndConfigGroup();
+#endif
 	engine->BeginConfigGroup("tonesynth");
 	RegisterScriptTonesynth(engine);
 	engine->EndConfigGroup();

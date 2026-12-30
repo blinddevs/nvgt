@@ -1,0 +1,15 @@
+/**
+	A function loaded from a shared library, callable like a script function.
+	library_function@ library::get(const string&in signature);
+	## Remarks:
+		Look one up with library::get() when the same function is called repeatedly, and call it with the parentheses operator: `fn(2, 3)`. The arguments and the return value follow the same rules as library::call: the return value arrives as a var@ holding a number or a string, and nothing is written back into the arguments.
+
+		valid says whether the function was found and can be called, and error carries the reason when it cannot. Check valid after get(), because a signature that does not match the library gives a handle that cannot be called rather than a script error at the lookup.
+	## Example:
+	```
+	library lib;
+	lib.load("example");
+	library_function@ add = lib.get("int add(int, int)");
+	if (@add != null && add.valid) alert("Result", add(2, 3).getInt());
+	```
+*/

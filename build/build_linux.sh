@@ -22,6 +22,6 @@ fi
 if ! which scons &> /dev/null; then
 	pip3 install scons
 fi
-scons -s no_upx=0
+scons -s no_upx=0 "${@:2}"
 echo NVGT built.
 deactivate

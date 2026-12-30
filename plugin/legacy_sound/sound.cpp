@@ -1964,7 +1964,7 @@ BOOL set_output_device(unsigned int device) {
 	return ret;
 }
 
-BOOL get_global_hrtf() {
+BOOL legacy_get_global_hrtf() {
 	return hrtf;
 }
 BOOL set_global_hrtf(BOOL enable) {
@@ -2092,7 +2092,7 @@ void RegisterScriptSound(asIScriptEngine* engine) {
 	engine->RegisterGlobalFunction("void set_sound_output_device(uint) property", asFUNCTION(set_output_device), asCALL_CDECL);
 	engine->RegisterGlobalFunction("uint get_sound_output_device_count() property", asFUNCTION(get_output_device_count), asCALL_CDECL);
 	engine->RegisterGlobalFunction("array<string>@ get_sound_output_devices() property", asFUNCTION(list_output_devices), asCALL_CDECL);
-	engine->RegisterGlobalFunction("bool get_sound_global_hrtf() property", asFUNCTION(get_global_hrtf), asCALL_CDECL);
+	engine->RegisterGlobalFunction("bool get_sound_global_hrtf() property", asFUNCTION(legacy_get_global_hrtf), asCALL_CDECL);
 	engine->RegisterGlobalFunction("void set_sound_global_hrtf(bool) property", asFUNCTION(set_global_hrtf), asCALL_CDECL);
 	engine->RegisterGlobalProperty("mixer@ sound_default_mixer", &g_default_mixer);
 	// engine->SetDefaultNamespace("");

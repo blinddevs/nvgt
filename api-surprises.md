@@ -50,40 +50,77 @@ read-past-the-end guarded only by an assumption about the dependency's output le
 buffer one byte longer than the limit passed in, or `strnlen` against the same limit, and it costs
 nothing.
 
-## get_sound_output_devices throws when there is no device
+## get_sound_output_devices used to throw when there is no device
 
-Asking for the device list is also the call that initialises the sound engine, and when no output device
-can be opened it throws ("failed to initialize sound engine device -401", with SOUNDSYSTEM_LAST_ERROR set
-to -401, "Failed to open backend device") instead of returning an empty list. The graceful empty-list path
-in that function only runs when initialisation fails in some other way.
+Fixed, kept here because the behaviour was surprising enough to be worth remembering. Asking for the device
+list is also the call that initialises the sound engine, and when no output device could be opened it threw
+("failed to initialize sound engine device -401") instead of returning an empty list, so a program on a
+server, a container or a CI machine could not start at all, let alone ask what devices exist.
 
-Why it is defensible: the function cannot list devices it could not initialise for.
+It now starts with an engine that has no device: sounds can be created, mixed, panned and read from, they
+are simply never heard, the device list comes back empty, and the reason is readable in
+SOUNDSYSTEM_LAST_ERROR. The error is re-asserted after the engine initialises, because the resource manager
+and engine initialisations that follow each write their own successful result into the same variable, which
+had left the property reading 0 on Windows and the device error on Linux for the same machine.
 
-Why it is surprising: "which devices are there?" is a question a program should be able to ask on a
-machine with none, and the answer arrives as an exception that has to be caught and inspected. Returning
-an empty array, and leaving the reason in SOUNDSYSTEM_LAST_ERROR, would answer it without losing anything.
+## Sound device enumeration exists, under different names from BGT's
 
-Candidate for a change, not changed here: it alters what existing programs see. Recorded while making the
-suite's device-dependent cases skip on a detected capability (`test/tests.nvgt`, `audio_device_available`),
-which is why that probe has to catch and check the code rather than read an empty list.
+Corrected: an earlier version of this file said the engine had no device enumeration. It does.
+`sound_output_devices` and `sound_input_devices` are `const string[]` lists of names, and
+`sound_output_device` is an index into the first of them, settable at runtime to switch devices.
 
-## There is no sound device enumeration
+What was actually missing was BGT's names for them, which is why ports hit a wall: `list_sound_devices` and
+`open_sound_device` had nothing under them, so bluesky and beyond-the-bullet stopped there. Those two now
+exist in bgt_compat.nvgt as the BGT spellings of the two properties, with `open_sound_device` returning
+false for an index that does not exist and for a switch the engine could not carry out.
 
-This one is a gap rather than a behaviour: the engine has no call that returns the list of output or input
-devices, so a program cannot ask what devices exist. `get_sound_output_devices` reads like that call and is
-not it, because it initialises the engine first and throws on a machine with no device (previous entry).
+## BGT's tone_synth takes frequencies as text, and can take several at once
 
-What that costs: BGT's `open_sound_device`, `close_sound_device` and `list_sound_devices` have nothing
-underneath them in NVGT, so a port that enumerates devices stops at the first of the three and cannot be
-converted into a different enumeration, because there is none. The ported-games collection records that in
-`KNOWN-FAILURES.txt` for bluesky, the first folder to prove it; beyond-the-bullet reaches the same wall
-behind a different first error.
+BGT's signature is `bool freq_ms(string& in, double& in)`; NVGT's is `bool freq_ms(double freq, int ms)`. So a BGT
+program passes the frequency as a string, and it can pass several of them in one call, separated by commas. NVGT
+takes one number and hands it straight to the tone generator, so a multi-tone call has nowhere to go.
 
-Why it is worth fixing: "which devices are there?" is a question a program should be able to ask, and on a
-machine with none the honest answer is an empty list. A device enumeration call that lists devices without
-initialising an engine, leaving any failure in `SOUNDSYSTEM_LAST_ERROR`, would answer it, would give those
-BGT ports something to sit on, and would let this suite decide whether to skip a device case by reading a
-list rather than by catching a throw.
+Why it is surprising: it looks like a type difference and is really a feature difference. The converter can unwrap a
+stringified single number exactly (`("" + 440)` becomes `440`), which is why most ports never notice; a real
+concatenation of several frequencies is left alone and reported, and then does not compile.
+
+Where it shows: beatstar-pro-1-3 builds a `string freqs` at includes/classes/soundtrack.nvgt:20-44 by appending note
+frequencies with ", " between them, and passes it to `synth.freq_ms(freqs, 180.0)` at :344 and :360.
+
+Not implemented, on purpose: one game needs it, and the honest fix for that game is to change how its frequency
+string is built rather than to add a chord API to the engine. A second or third game needing it would earn the
+implementation. Evidence for the two signatures is bgt-decomp-tools tests/test_tonvgt.py, class
+StringifiedNumberTests, which states both side by side.
+
+## The legacy sound plugin cannot load a sound without an output device
+
+With no sound card the plugin initialises BASS and then fails at stream creation, so `sound::load` returns false
+and a port on a server or a CI runner cannot load a sound even to read its length. The pack path is unaffected:
+a pack builds and reads back fine, which is what the acceptance test proves on a headless machine.
+
+Possible improvement, deliberately not made: create streams with `BASS_STREAM_DECODE` when there is no device, so
+a headless program can load and inspect sounds. It is not free. Decoding without playback changes how the
+plugin's streams are fed, and every playback path would need to know which kind it has. Nobody should do it for
+its own sake; it is the answer if a server ever needs to load sounds rather than play them.
+
+## BGT's dll.call returns a dictionary, and NVGT's returns a var that cannot hold one
+
+BGT's `dll::call(signature, ...)` returned a `dictionary@` of the call's out parameters. NVGT's `library::call(const string&in sig, ?&in...)`
+returns a `var@` holding the function's return value, and a `var` in this engine is a Poco dynamic value: a number, a string, a
+bool. It cannot hold a script object handle, so a dictionary cannot be in it and there is no way to get one out.
+
+Why it is surprising: the decompiled shape `@dict = dll.call(...)` looks like a rename away from working, and it is not.
+`cast<dictionary@>` reports "no conversion available" because there is nothing to convert, and the probe that looks for
+`get_dictionary`, `to_dictionary`, `get_object`, `opCast` or `type_id` on `var` finds none of them because `var` is not a
+container.
+
+What it costs: four folders in the ported-games collection stop at this call shape, and each needs a per-call-site rewrite
+rather than one mechanical pass: declare the values the game read out of the dictionary, pass them as arguments, and treat
+the var as the return value only. Where the C function writes through a pointer, the script has to own a buffer and read it
+afterwards, because reference arguments are not written back either.
+
+Recorded from the porting lane's compile probes, and from the converter's own note, which says the same thing in its own
+words: NVGT's `library::call` "returns var@ where BGT's returns dictionary@".
 
 ## Packet compression is negotiated at connect, and a mismatch fails silently
 

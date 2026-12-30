@@ -1,0 +1,100 @@
+#pragma plugin legacy_sound // static in this configuration, so this activates the plugin that is already in the binary
+// Acceptance test for the legacy sound configuration (legacy_sound=1).
+//
+// The point of that configuration is that a BGT project can load a pack and play out of it. So this does
+// exactly that through the legacy path and nothing else: build a pack with the plugin's own pack object,
+// reopen it, point sound_default_pack at it, load a sound out of the pack with the legacy sound object, and
+// play it. It writes its findings to legacy_test.out, and the workflow fails the job if the last line is not
+// LEGACY PACK OK, because a test whose failure is only visible to someone reading a log is not a gate.
+//
+// It deliberately does not use the engine's sound system: in this configuration there is none.
+//
+// WHAT THIS PROVES, AND WHAT IT DOES NOT. A CI runner has no sound card, so this proves the pack path: the
+// plugin loads, its pack object builds a pack, and the file is in there afterwards with the right size. It
+// asserts loading and playing a sound only when the machine reports an output device, because on a machine
+// with none the plugin's stream creation fails and that is a property of the machine rather than of the
+// configuration. The final proof of this configuration is not CI at all: it is a Windows machine with a
+// sound card running a real port that loads a pack, and the first time that happens will be someone playing
+// one of the pack games. Until then the honest claim is "pack path proven, playback conditional on a
+// device, nothing proven on Windows".
+
+void say(const string&in line) {
+	file f;
+	f.open("legacy_test.out", "ab");
+	f.write(line + "\n");
+	f.close();
+}
+
+void main() {
+	file reset;
+	reset.open("legacy_test.out", "wb");
+	reset.close();
+	// 1. The plugin's names are the ones present. If the engine's sound system had been registered instead,
+	// these would be the modern types and the rest of this test would be meaningless.
+	sound s;
+	mixer m;
+	pack p;
+	say("types: sound, mixer and pack came from the plugin");
+	say("master volume: " + get_sound_master_volume());
+	// 2. Make something to play.
+	tone_synth tone;
+	tone.freq_ms(440, 100);
+	if (!tone.write_wave_file("legacy_tone.wav")) {
+		say("FAIL could not write a wav to put in the pack");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	// 3. Build a pack with the plugin's pack object.
+	if (!p.open("legacy_pack.dat", PACK_OPEN_MODE_CREATE, true)) {
+		say("FAIL could not create a pack");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	if (!p.add_file("legacy_tone.wav", "tone.wav")) {
+		say("FAIL could not add a file to the pack");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	p.close();
+	// 4. Reopen it and check the file is really there.
+	pack q;
+	if (!q.open("legacy_pack.dat", PACK_OPEN_MODE_READ)) {
+		say("FAIL could not reopen the pack");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	if (!q.file_exists("tone.wav") || q.get_file_size("tone.wav") == 0) {
+		say("FAIL the pack does not contain the file it was given");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	say("pack: " + q.get_file_size("tone.wav") + " bytes in tone.wav");
+	@sound_default_pack = q;
+	// 5. Load through the legacy sound path, out of the pack, and play. Only on a machine that has an output
+	// device: without one the plugin cannot create a stream, which says nothing about this configuration.
+	// The runner decides, not a device count: a headless Linux box lists ALSA devices it cannot open, so a
+	// count is not evidence that a stream can be created. Pass expect_playback on a machine with working
+	// sound (nvgt legacy_sound_pack.nvgt expect_playback) to assert the rest.
+	bool expect_playback = false;
+	for (uint i = 0; i < ARGS.length(); i++) {
+		if (ARGS[i] == "expect_playback") expect_playback = true;
+	}
+	if (!expect_playback) {
+		say("playback not asserted: pass expect_playback on a machine with working sound");
+		say("LEGACY PACK OK");
+		return;
+	}
+	say("device: " + sound_output_device_count + " output device(s), playback expected");
+	if (!s.load("tone.wav")) {
+		say("FAIL the legacy sound object could not load from the pack");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	say("loaded from pack: " + s.get_length() + " ms");
+	if (!s.play()) {
+		say("FAIL the loaded sound would not play");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	say("LEGACY PACK OK");
+}

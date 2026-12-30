@@ -605,6 +605,10 @@ void RegisterScriptPack(asIScriptEngine* engine) {
 	engine->RegisterObjectBehaviour("pack_interface", asBEHAVE_ADDREF, "void b()", asMETHOD(pack_interface, duplicate), asCALL_THISCALL);
 	engine->RegisterObjectBehaviour("pack_interface", asBEHAVE_RELEASE, "void c()", asMETHOD(pack_interface, release), asCALL_THISCALL);
 	register_pack_type(engine, "pack_file");
+#ifndef NVGT_LEGACY_SOUND_MODEL
+	// BGT projects say pack. The legacy sound plugin registers that name itself, so in a
+	// configuration built for it this alias would be a second owner of one name.
 	register_pack_type(engine, "pack");
+#endif
 	engine->RegisterObjectMethod("pack_interface", "pack_file@ opCast()", asFUNCTION((pack_interface::op_cast<pack_interface, pack>)), asCALL_CDECL_OBJFIRST);
 }

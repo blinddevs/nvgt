@@ -241,7 +241,10 @@ void RegisterScriptTonesynth(asIScriptEngine* engine) {
 	engine->RegisterObjectMethod("tone_synth", "bool rest_ms(int ms)", asMETHOD(tone_synth, rest_ms), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tone_synth", "int get_sample_rate() property", asMETHOD(tone_synth, get_sample_rate), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tone_synth", "int get_channels() property", asMETHOD(tone_synth, get_channels), asCALL_THISCALL);
+#ifndef NVGT_LEGACY_SOUND_MODEL
+	// write_wave_sound returns an engine sound; the legacy sound model has no such object to return.
 	engine->RegisterObjectMethod("tone_synth", Poco::format("%s::sound@ write_wave_sound()", get_system_namespace("sound")).c_str(), asMETHOD(tone_synth, generate_sound), asCALL_THISCALL);
+#endif
 	engine->RegisterObjectMethod("tone_synth", "int16[]@ write_samples()", asMETHOD(tone_synth, write_samples), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tone_synth", "bool write_wave_file(const string &in filename)", asMETHOD(tone_synth, generate_file), asCALL_THISCALL);
 }

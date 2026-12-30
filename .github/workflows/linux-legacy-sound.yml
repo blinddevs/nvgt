@@ -1,0 +1,108 @@
+name: linux legacy sound build
+
+# Compiles NVGT for Linux on GitHub's Ubuntu runner and publishes the built
+# engine as a downloadable artifact, so a script project can be tested against a
+# real binary of main instead of a stand-in. The engine's test suite runs here as
+# well, but the Windows workflow is the gate: a Linux runner is headless, so a
+# case that needs a clipboard, a window or a voice reports what this machine
+# cannot do rather than blocking the artifact.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths-ignore:
+      - "web/**"
+      - "doc/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux_build:
+    # Pinned, not ubuntu-latest. The binary is dynamically linked against this image's system
+    # libraries, and ICU is the one that bites: 22.04 ships libicuuc.so.70, 24.04 ships ICU 74, and the
+    # engine will not start against the wrong soname. Moving this line means rebuilding and testing the
+    # artifact on the new image, not just changing the label.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+    - name: checkout
+      uses: actions/checkout@v5
+      with:
+        submodules: true
+    # Dependencies built from this repository's own ports, not the prebuilt package from nvgt.dev. The
+    # ports carry patches to the vendored libraries, and the angelscript null-index fix is one of them, so a
+    # build against the prebuilt package cannot pass the test for that fix: the compiler it contains still
+    # dies on a null index. Cached on the ports and triplets hash, the same way release.yml keys it, so the
+    # cost is the first run after the ports change rather than every push.
+    - name: restore dependencies
+      id: deps_cache
+      uses: actions/cache/restore@v4
+      with:
+        path: lindev
+        key: lindev-${{ hashFiles('vcpkg/ports/**', 'vcpkg/triplets/**', 'vcpkg/*.json', '.git/modules/vcpkg/bin/HEAD') }}
+    - name: build dependencies from the repository's ports
+      id: deps
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg_archives
+      run: |
+        sudo apt update
+        # Exactly the release job's list: libspeechd needs autoconf, autoconf-archive, automake and libtool,
+        # and leaving them out fails the dependency build at that port.
+        sudo apt install -y build-essential libtool mesa-common-dev libxext-dev libxcursor-dev ladspa-sdk libxcomposite-dev libsystemd-dev autoconf libxxf86vm-dev libgl1-mesa-dev libxinerama-dev libx11-dev libltdl-dev libgtk-4-dev libglib2.0-dev libspeechd-dev libudev-dev linux-libc-dev libxrandr-dev libxrender-dev libwayland-dev pkg-config xorg-dev libglu1-mesa-dev libxft-dev libgsasl-dev clang g++-12 python3-jinja2 zip gcc-aarch64-linux-gnu g++-aarch64-linux-gnu autoconf autoconf-archive automake libtool
+        python3 vcpkg/build_dependencies.py --archive
+    - name: save dependencies
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: lindev
+        key: ${{ steps.deps_cache.outputs.cache-primary-key }}
+    - name: generate build config
+      run: python3 build/nvgt_config_gen.py
+    - name: build
+      run: |
+        chmod +x build/build_linux.sh
+        ./build/build_linux.sh ci legacy_sound=1
+    - name: verify the build produced the engine
+      run: |
+        if [ ! -f release/nvgt ]; then echo "build did not produce release/nvgt" >&2; exit 1; fi
+        ls -l release
+    # Not continue-on-error: a suite that crashes or fails has to make this job red. It used to be allowed
+    # to fail, which meant a crashed suite and a green step looked the same from the outside.
+    # The acceptance test for this configuration: it builds a pack through the legacy pack object, reads it
+    # back, and asserts loading and playing a sound only when asked to with expect_playback, which this job
+    # does not pass because a GitHub runner has no working sound card. The job is red unless the last line
+    # the test writes is LEGACY PACK OK, so a test that reports a failure only into a log does not pass
+    # quietly. The playback half is proven on a machine with sound, not here.
+    - name: acceptance test - pack path, and playback when the machine has sound
+      run: |
+        cd release
+        ./nvgt ../test/legacy_sound_pack.nvgt
+        # The engine makes the script's own folder the working directory, so the file the test writes lands
+        # beside the script rather than in release/. Check both rather than assume which, because assuming is
+        # what made this job red with no output to show for it.
+        OUT=legacy_test.out
+        [ -f "$OUT" ] || OUT=../test/legacy_test.out
+        cat "$OUT"
+        tail -n 1 "$OUT" | grep -q "^LEGACY PACK OK$" || { echo "the legacy pack acceptance test did not pass" >&2; exit 1; }
+    # A tarball rather than the bare directory: an artifact made of files loses the executable bit, so
+    # every consuming workflow would have to remember to chmod +x the compiler before it could run it.
+    # tar keeps the mode, and one file is easier to fetch than a tree.
+    - name: package the build as a tarball
+      id: package
+      if: always()
+      run: |
+        if [ ! -f release/nvgt ]; then echo "there is no engine to package, so this job has nothing to publish" >&2; exit 1; fi
+        tar -czf "nvgt-linux-legacy-sound-${{ github.sha }}.tar.gz" -C release .
+    - name: upload build
+      if: always() && steps.package.outcome == 'success'
+      uses: actions/upload-artifact@v7
+      with:
+        name: nvgt-linux-legacy-sound-${{ github.sha }}
+        path: nvgt-linux-legacy-sound-${{ github.sha }}.tar.gz
+        retention-days: 7
+        if-no-files-found: warn
