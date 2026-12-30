@@ -1,0 +1,34 @@
+// blinddevs/nvgt: compiles and exercises the changed members of touch.nvgt. This is a quick test
+// (test/quick) rather than a case, because it needs no touch hardware: it constructs a manager and
+// a keyboard interface, which forces every changed member to compile and run.
+#include "touch.nvgt"
+
+void main() {
+	touch_gesture_manager mgr;
+	dictionary keys;
+	keys.set("single_tap1f", KEY_SPACE);
+	keys.set("double_tap1f", KEY_RETURN);
+	touch_keyboard_interface@ kb = touch_keyboard_interface(mgr, keys, 0, 100, 0, 100);
+	mgr.add_touch_interface(kb);
+
+	// Default window is max(tap_max_delay 250, multi_tap_timeout 600).
+	assert(mgr.tap_window == 600, "default tap window should be multi_tap_timeout");
+	// Raising multi_tap_timeout must now actually widen the multi-tap window.
+	mgr.multi_tap_timeout = 900;
+	assert(mgr.tap_window == 900, "multi_tap_timeout did not raise the tap window");
+	// A larger tap_max_delay also widens it, so neither field is dead.
+	mgr.tap_max_delay = 1000;
+	assert(mgr.tap_window == 1000, "tap_max_delay did not raise the tap window");
+	mgr.tap_max_delay = 250;
+	mgr.multi_tap_timeout = 600;
+
+	// Dropping interfaces must release keys rather than leave them down (no crash, list empty).
+	mgr.clear_touch_interfaces();
+	assert(mgr.interfaces.length() == 0, "clear_touch_interfaces left interfaces behind");
+	mgr.add_touch_interface(kb);
+	mgr.set_touch_interfaces({});
+	assert(mgr.interfaces.length() == 0, "set_touch_interfaces without append left interfaces behind");
+
+	// swipe_min_dist is now read: it is the minimum total travel before a swipe is recognised.
+	assert(mgr.swipe_min_dist > 0, "swipe_min_dist should be a positive distance");
+}

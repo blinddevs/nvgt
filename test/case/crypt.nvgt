@@ -1,0 +1,39 @@
+// Tests the string aes functions from the old crypt quick test, which only printed a length and never checked the result. This keeps its large round trip and adds the cases it never covered.
+void test_crypt_large_round_trip() {
+	// The exact input the quick test used, so a change in how aes handles a long string shows up here.
+	string original = "this is a random test! ";
+	for (int i = 0; i < 1000; i++) original += "This is a random test! ";
+	string key = "ultratest";
+	string encrypted = string_aes_encrypt(original, key);
+	assert(!encrypted.empty(), "encrypting a long string should give something back");
+	assert(encrypted != original, "the ciphertext should differ from the plaintext");
+	assert(encrypted.length() >= original.length(), "the ciphertext should not be shorter than the plaintext, got " + encrypted.length() + " against " + original.length());
+	assert(string_aes_decrypt(encrypted, key) == original, "decrypting with the same key should give the original back");
+	// The engine's aes is deterministic: the initialisation vector is derived from the key rather than
+	// made fresh, so the same text with the same key always gives the same ciphertext. That is a known
+	// weakness, written up in crypto-weaknesses.md; the check here is only the guarantee that does hold,
+	// that whatever it produces decrypts back to what went in.
+	string second = string_aes_encrypt(original, key);
+	assert(string_aes_decrypt(second, key) == original, "a second encryption of the same text should still decrypt back to the original");
+}
+
+void test_crypt_binary_round_trip() {
+	// A password or a file is not text, so every byte value has to survive.
+	string binary;
+	for (uint i = 0; i < 256; i++) binary += ascii_to_character(uint8(i));
+	string key = "binary key";
+	string encrypted = string_aes_encrypt(binary, key);
+	assert(encrypted != binary, "the ciphertext of binary data should differ from it");
+	assert(string_aes_decrypt(encrypted, key) == binary, "every byte value should survive a round trip");
+}
+
+void test_crypt_wrong_key_and_tampering() {
+	string original = "the quick brown fox jumps over the lazy dog";
+	string key = "correct key";
+	string encrypted = string_aes_encrypt(original, key);
+	// A different key must not give the plaintext back.
+	assert(string_aes_decrypt(encrypted, "wrong key") != original, "a wrong key must not decrypt the message");
+	// A ciphertext that lost its last byte must not decrypt to the message either.
+	string truncated = encrypted.substr(0, encrypted.length() - 1);
+	assert(string_aes_decrypt(truncated, key) != original, "a truncated ciphertext must not decrypt to the message");
+}

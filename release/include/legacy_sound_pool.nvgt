@@ -1,5 +1,7 @@
 /* sound pool originally taken from BGT, then modified, in particular no more sound_positioning.bgt or .nvgt because this is now a builtin.
- This version of the sound pool is intended for use with nvgt's legacy sound system (prior to nvgt version 0.90.0).
+ This version of the sound pool keeps the pre-0.90.0 API for projects written against it. It now runs on the
+ current sound engine, with three gaps recorded where they happen: the fx string parameter does nothing,
+ sound_push_memory is unimplemented, and sound::set_position is re-expressed as absolute positioning.
  Original copyright (C) 2010-2014 Blastbay Studios, zlib like license
  
  sound Pool Class
@@ -112,6 +114,29 @@ class sound_pool_item {
 	/*
 	This method recalculates the position parameters including the ranges, if any. It then calls the appropriate sound positioning function on the sound handle.
 	*/
+	// The old engine call here was sound::set_position(listener x, y, z, sound x, y, z, rotation, pan_step,
+	// volume_step), which took both ends and worked out pan and volume itself. The current engine puts a sound
+	// somewhere in absolute space and leaves the pan and volume maths to the mixer, so the same job is: say
+	// where the sound is, give it the two step values as attenuation, and let the engine do the rest. This is
+	// the block sound_pool.nvgt uses for the same purpose.
+	void apply_position(float listener_x, float listener_y, float listener_z, float sound_x, float sound_y, float sound_z, float rotation) {
+		handle.positioning = AUDIO_POSITIONING_ABSOLUTE; // We simulate our own listener.
+		vector true_pos(sound_x, sound_y, sound_z);
+		handle.spatialization_enabled = true_pos != vector(listener_x, listener_y, listener_z);
+		if (!handle.spatialization_enabled)
+			return;
+		true_pos -= vector(listener_x, listener_y, listener_z);
+		true_pos = rotate(true_pos, vector(0, 0), rotation);
+		if (y_is_elevation) { // Swap y and z.
+			true_pos.y += true_pos.z;
+			true_pos.z = true_pos.y - true_pos.z;
+			true_pos.y -= true_pos.z;
+		}
+		handle.directional_attenuation_factor = pan_step;
+		handle.rolloff = volume_step;
+		handle.set_position_3d(true_pos.x, true_pos.y, true_pos.z);
+	}
+
 	void update_listener_position(float listener_x, float listener_y, float listener_z, float rotation) {
 		if (handle.active == false)
 			return;
@@ -125,20 +150,16 @@ class sound_pool_item {
 		float delta_upper = z + upper_range;
 		if (is_3d == false) {
 			if (listener_x >= delta_left and listener_x <= delta_right) {
-				handle.set_position(listener_x, 0, 0, listener_x, 2, 0, 0, pan_step, volume_step);
+				apply_position(listener_x, 0, 0, listener_x, 2, 0, 0);
 				return;
 			}
 			if (listener_x < delta_left)
-				handle.set_position(delta_left, 0, 0, listener_x, 2, 0, 0, pan_step, volume_step);
+				apply_position(delta_left, 0, 0, listener_x, 2, 0, 0);
 			if (listener_x > delta_right)
-				handle.set_position(delta_right, 0, 0, listener_x, 2, 0, 0, pan_step, volume_step);
+				apply_position(delta_right, 0, 0, listener_x, 2, 0, 0);
 			return;
 		}
 		vector r_listener(listener_x, listener_y, listener_z);
-		/*if(theta!=0)
-		{
-		r_listener=rotate(vector3(listener_x, listener_y, listener_z), pivit, theta);
-		}*/
 		float true_x = r_listener.x;
 		float true_y = r_listener.y;
 		float true_z = listener_z;
@@ -155,23 +176,8 @@ class sound_pool_item {
 		else if (listener_z >= delta_upper)
 			true_z = delta_upper;
 		rotation -= theta;
-		while (rotation < 0) rotation += 2 * pi;
-		//if(theta!=0)
-		//speak("old_listener="+listener_x+", "+listener_y+". new_listener="+r_listener.x+", "+r_listener.y+". pivit="+pivit.x+", "+pivit.y);
-		handle.set_position(r_listener.x, y_is_elevation == false ? r_listener.y : listener_z, y_is_elevation == false ? listener_z : r_listener.y, true_x, y_is_elevation == false ? true_y : true_z, y_is_elevation == false ? true_z : true_y, rotation, pan_step, volume_step);
-		/*if(occlude)
-		{
-		int[] factors=occlusion_factors(r_listener.x, r_listener.y, listener_z, true_x, true_y, true_z);
-		if(factors[0]>0)
-		handle.set_fx("$oL:lowpass:"+(20000-factors[0])+":0:0.3");
-		else
-		handle.set_fx("$oL");
-		if(factors[1]>0)
-		handle.set_volume(start_volume-factors[1]);
-		else
-		handle.set_volume(start_volume);
-		}
-		*/
+		while (rotation < 0) rotation += 2 * rotation_pi;
+		apply_position(r_listener.x, y_is_elevation == false ? r_listener.y : listener_z, y_is_elevation == false ? listener_z : r_listener.y, true_x, y_is_elevation == false ? true_y : true_z, y_is_elevation == false ? true_z : true_y, rotation);
 		if (rotation > 0) {
 			float tmp_true_x = (cos(rotation) * (true_x - listener_x)) - (sin(rotation) * (true_y - listener_y)) + listener_x;
 			true_y = (sin(rotation) * (true_x - listener_x)) + (cos(rotation) * (true_y - listener_y)) + listener_y;
@@ -184,7 +190,6 @@ class sound_pool_item {
 			pitch -= behind_pitch_decrease;
 		handle.set_pitch(pitch);
 	}
-
 
 	/*
 	This method returns the total distance between the current sound and the listener in space. This is used to calculate in and out of earshot conditions.
@@ -308,11 +313,15 @@ class sound_pool {
 			@items[slot].packfile = @packfile;
 		else
 			@items[slot].packfile = @pack_file;
+		/* Not implemented on this engine. These strings are effect chains for the old sound system's fx parser,
+		and the current engine has no fx string parser yet. sound_pool.nvgt leaves the same block commented out
+		for the same reason. The parameter stays so old calls still compile; it is not doing anything.
 		if (@fx != null) {
 			fx.reverse();
 			for (uint i = 0; i < fx.length(); i++)
 				items[slot].handle.set_fx(fx[i]);
 		}
+		*/
 		if (filename != "") {
 			if (dimension > 1 and max_distance > 0 and items[slot].get_total_distance(listener_x, listener_y, (dimension == 2 ? 0 : listener_z)) > max_distance) {
 				// We are out of earshot, so we cancel.
@@ -456,10 +465,14 @@ class sound_pool {
 	bool sound_push_memory(int slot, string mem, bool stream_end = false, int pcm_rate = 0, int pcm_chans = 0) {
 		if (verify_slot(slot) == false or @items[slot].handle == null or items[slot].filename != "")
 			return false;
-		bool ret = items[slot].handle.push_memory(mem, stream_end, pcm_rate, pcm_chans);
-		if (ret)
-			items[slot].last_memory_push.restart();
-		return ret;
+		// Not implemented on this engine. The old call pushed a block of raw PCM into a sound that was already
+		// playing, with stream_end marking the last block. The current engine streams PCM with
+		// sound::stream_pcm(memory_buffer<uint8>, sample_rate, channels): the same kind of operation, but it has
+		// no stream_end, and it takes typed frames rather than a string of bytes, so a straight swap would
+		// quietly change what the caller asked for. Reporting that the push did not happen is the honest
+		// answer; nothing in our collection calls this, and whoever needs it should move to stream_pcm and
+		// decide what their last block means.
+		return false;
 	}
 
 	double sound_last_memory_push_time(int slot) {
@@ -641,7 +654,9 @@ class sound_pool {
 		for (uint slot = 0; slot <= highest_slot; slot++) {
 			if (items[slot].owner.substr(0, owner.length()) != owner or items[slot].priority != priority)
 				continue;
-			items[slot].handle.set_fx("$amp:volume:" + amp);
+			// "$amp:volume:X" set the amplitude volume, and set_volume is the current engine's call for
+			// exactly that, so this one maps straight across.
+			items[slot].handle.set_volume(amp);
 		}
 		return true;
 	}

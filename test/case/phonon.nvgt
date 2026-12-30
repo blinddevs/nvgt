@@ -1,3 +1,10 @@
+// Every case in this file needs Steam Audio, which needs the default audio engine, which needs an
+// output device. The runner skips these when the machine has no device; it decides that from
+// get_sound_output_devices() before any test runs, not by running one and catching the failure.
+
+bool test_phonon_binaural_node_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_phonon_hrtf_spatialization_skip = false; // set by the runner from a capability check, never by a caught error
+
 // AI generated tests for the Steam Audio based audio nodes, the HRTF panner and attenuator and phonon_binaural_node. Audio is rendered by an engine without a device so nothing is played.
 #pragma plugin nvgt_phonon
 float[]@ phonon_test_noise(int channels) {

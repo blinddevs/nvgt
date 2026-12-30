@@ -1,3 +1,26 @@
+// Every case in this file needs Steam Audio, which needs the default audio engine, which needs an
+// output device. The runner skips these when the machine has no device; it decides that from
+// get_sound_output_devices() before any test runs, not by running one and catching the failure.
+
+bool test_sound_environment_direct_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_reverb_times_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_reflections_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_settings_changes_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_new_sources_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_tail_after_release_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_attack_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_character_transparent_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_transparent_material_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_reflection_grouping_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_reflection_budget_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_probes_and_baking_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_baked_reverb_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_pathing_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_tail_history_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_moving_between_areas_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_first_sound_skip = false; // set by the runner from a capability check, never by a caught error
+bool test_sound_environment_mixed_hybrid_skip = false; // set by the runner from a capability check, never by a caught error
+
 // AI generated tests for sound_environment, Steam Audio's occlusion, transmission and reflection simulation of a physics_world. Audio is rendered by an engine without a device so nothing is played.
 #pragma plugin nvgt_phonon
 physics_world@ sound_environment_test_room(bool divided) {

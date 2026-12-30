@@ -11,7 +11,10 @@
  * 3. This notice may not be removed or altered from any source distribution.
 */
 
-const double pi = 3.1415926535897932384626433832795;
+// Not named pi: a global pi here collides with any project that declares its own, which real BGT projects do
+// ("Name conflict. 'pi' is a global property"). Library code uses rotation_pi; a project that wants pi
+// declares it itself, which is what the projects that hit this were already doing.
+const double rotation_pi = 3.1415926535897932384626433832795;
 const int north = 0;
 const int northeast = 45;
 const int east = 90;
@@ -56,7 +59,7 @@ shared vector move(double x, double y, double z, double deg, double zdeg, double
 	return r;
 }
 shared double calculate_theta(double deg) {
-	return deg * pi / 180.0;
+	return deg * rotation_pi / 180.0;
 }
 double getdir(double facing) {
 	if (facing >= north and facing < northeast)
@@ -156,7 +159,7 @@ shared double calculate_x_y_angle(double x1, double y1, double x2, double y2, do
 	if (x == 0 and y == 0)
 		return 0;
 	double rad = atan2(x, y);
-	double fdeg = rad * (180.0 / pi);
+	double fdeg = rad * (180.0 / rotation_pi);
 	fdeg -= deg;
 	while (fdeg < 0)
 		fdeg += 360;
@@ -180,7 +183,7 @@ shared double calculate_clamped_x_y_angle(vector current, vector min, vector max
 		return 0;
 	// Calculate the angle in radians, convert to degrees, and adjust by `deg`
 	double rad = atan2(x, y);
-	double fdeg = rad * (180.0 / pi);
+	double fdeg = rad * (180.0 / rotation_pi);
 	fdeg -= deg;
 	// Normalize the angle to be within 0 to 360 degrees
 	while (fdeg < 0)

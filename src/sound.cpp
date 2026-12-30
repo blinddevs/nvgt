@@ -279,6 +279,7 @@ class audio_engine_impl final : public audio_node_impl, public virtual audio_eng
 	std::unique_ptr<ma_engine> engine;
 	std::unique_ptr<ma_resource_manager> resource_manager;
 	std::unique_ptr<ma_device> device;
+	ma_result device_init_error = MA_SUCCESS; // Sticky: why the device could not be opened, if it could not, so a silent engine still reports the same error on every platform.
 	std::atomic<asIScriptFunction*> script_data_callback;
 	audio_node *engine_endpoint; // Upon engine creation we'll call ma_engine_get_endpoint once so as to avoid creating more than one of our wrapper objects when our engine->get_endpoint() function is called.
 	int refcount;
@@ -331,9 +332,14 @@ public:
 			cfg.pUserData = this;
 			g_soundsystem_last_error = ma_device_init(&g_sound_context, &cfg, &*device);
 			if (g_soundsystem_last_error != MA_SUCCESS) {
-				engine.reset();
+				device_init_error = g_soundsystem_last_error;
+				// No audio device: a server, a container, a CI machine, or a desktop with the sound card taken away. Throwing
+				// here means the program cannot start at all, which is the difference between a server that runs and one that
+				// does not. Fall back to an engine with no device instead: sounds can still be created, mixed and read, they
+				// are simply never heard, and sound_output_devices reports an empty list rather than failing. The error stays
+				// readable in SOUNDSYSTEM_LAST_ERROR so a script that cares can tell it is running silently.
 				device.reset();
-				throw runtime_error(Poco::format("failed to initialize sound engine device %d", int(g_soundsystem_last_error)));
+				flags = static_cast<engine_flags>(flags | NO_DEVICE);
 			}
 		}
 
@@ -378,6 +384,11 @@ public:
 			if (device) { ma_device_uninit(&*device); device.reset(); }
 			throw runtime_error(Poco::format("failed to initialize sound engine %d", int(g_soundsystem_last_error)));
 		}
+		// Starting silently still counts as an error the script can read. Re-assert the device
+		// failure here because the resource manager and engine initialisations above overwrite
+		// g_soundsystem_last_error with their own (successful) results, which used to leave the
+		// property reading 0 on Windows and the device error on Linux for the same machine.
+		if (device_init_error != MA_SUCCESS) g_soundsystem_last_error = device_init_error;
 		node = (ma_node_base*)&*engine;
 		// Set some default properties for spatialization.
 		set_listener_direction(0, 0, 1, 0); // Y forward

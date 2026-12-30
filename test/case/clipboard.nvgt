@@ -1,3 +1,8 @@
+// This case needs a working clipboard. The runner skips it when the machine has none, decided from a
+// probe that asks the clipboard and reads the answer back before any test runs.
+
+bool test_clipboard_skip = false; // set by the runner from a capability check, never by a caught error
+
 void test_clipboard() {
 	string org_text = clipboard_get_text();
 	clipboard_set_text(NVGT_VERSION_COMMIT_HASH);

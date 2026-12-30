@@ -1,0 +1,139 @@
+name: windows build
+
+# Compiles NVGT for Windows on GitHub's Windows runner, which is the platform
+# the toolkit ships on. Dependency libraries are the prebuilt ones the build
+# downloads from nvgt.dev by default (scons deps=download), so this job
+# compiles the engine, the plugins and the stubs and nothing else. The
+# configuration header is generated per run by build/nvgt_config_gen.py, the
+# same way the release workflow does it, so no generated file is committed.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths-ignore:
+      - "web/**"
+      - "doc/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows_build:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+    - name: checkout
+      uses: actions/checkout@v5
+      with:
+        submodules: true
+    - name: set up cmake
+      uses: jwlawson/actions-setup-cmake@v2
+      with:
+        cmake-version: '4.0.1'
+    - name: install build tools
+      run: |
+        pip install scons
+        choco install -y upx
+    # Dependencies built from this repository's own ports, not the prebuilt package from nvgt.dev: the
+    # ports carry the patches to the vendored libraries, and the angelscript null-index fix is one of them.
+    # A build against the prebuilt package cannot pass the test for that fix. Cached on the ports and
+    # triplets hash, the same way release.yml keys it, so the cost is the first run after the ports change.
+    - name: restore dependencies
+      id: deps_cache
+      uses: actions/cache/restore@v4
+      with:
+        path: windev
+        key: windev-${{ hashFiles('vcpkg/ports/**', 'vcpkg/triplets/**', 'vcpkg/*.json', '.git/modules/vcpkg/bin/HEAD') }}
+    - name: build dependencies from the repository's ports
+      id: deps
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg_archives
+      run: python3 vcpkg/build_dependencies.py --archive
+    - name: save dependencies
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: windev
+        key: ${{ steps.deps_cache.outputs.cache-primary-key }}
+    - name: generate build config
+      run: python build/nvgt_config_gen.py
+    - name: build
+      run: scons -s no_upx=0
+    - name: verify the build produced the engine
+      shell: pwsh
+      run: |
+        if (!(Test-Path release/nvgt.exe)) { throw "build did not produce release/nvgt.exe" }
+        Get-ChildItem release | Select-Object Name, Length | Format-Table
+    - name: check password hashing in the built engine
+      shell: pwsh
+      run: |
+        @'
+        // Checks that the engine hashes a password, verifies it, refuses everything that is not the
+        // right password, and reads the cost back out of the stored string. Prints what the default
+        // costs on a Windows machine so the documented figure can be kept honest.
+        int failures = 0;
+        void check(bool condition, const string&in what) {
+        	if (condition) println("ok   " + what);
+        	else {
+        		println("FAIL " + what);
+        		failures++;
+        	}
+        }
+        void main() {
+        	string password = "correct horse battery staple";
+        	uint64 start = microticks();
+        	string stored = password_hash(password);
+        	double milliseconds = double(microticks() - start) / 1000.0;
+        	check(stored.length() > 0, "password_hash returns a hash");
+        	check(stored.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "the default cost is in the string: " + stored);
+        	check(password_verify(password, stored), "the right password verifies");
+        	check(!password_verify("correct horse battery stapld", stored), "a wrong password is refused");
+        	check(!password_verify("", stored), "an empty password is refused");
+        	check(password_hash(password) != stored, "a second hash of the same password differs");
+        	string tampered = stored.substr(0, stored.length() - 1) + (stored.substr(stored.length() - 1) == "A" ? "B" : "A");
+        	check(!password_verify(password, tampered), "an altered hash is refused");
+        	check(!password_verify(password, "$argon2id$v=19$m=99999999,t=2,p=1$aaaaaaaaaaaaaaaaaaaaaa$bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), "an impossible memory cost is refused");
+        	check(!password_verify(password, "not a hash"), "a string that is not a hash is refused");
+        	string cheap = password_hash(password, 4096, 1, 1);
+        	check(cheap.starts_with("$argon2id$v=19$m=4096,t=1,p=1$"), "an explicit cost is in the string: " + cheap);
+        	check(password_verify(password, cheap), "a hash made with its own cost verifies");
+        	check(password_needs_rehash(cheap), "a hash below the default cost needs a rehash");
+        	check(!password_needs_rehash(stored), "a hash at the default cost does not");
+        	string salt = random_bytes(16);
+        	string key = password_derive(password, salt, 4096, 1, 1);
+        	check(key.length() == 32, "a protocol key derives");
+        	check(password_derive(password, salt, 4096, 1, 1) == key, "the same salt and cost give the same key");
+        	check(password_derive(password, salt + "x", 4096, 1, 1) != key, "a different salt gives a different key");
+        	check(password_derive(password, "short", 4096, 1, 1).length() == 0, "a salt too short to be one is refused");
+        	string binary = "";
+        	for (uint i = 0; i < 32; i++) binary += ascii_to_character(uint8(i));
+        	check(password_verify(binary, password_hash(binary, 4096, 1, 1)), "a password that is not text verifies");
+        	println("default cost on this runner: " + milliseconds + " ms per hash");
+        	if (failures > 0) println(failures + " check(s) failed");
+        	exit(failures == 0 ? 0 : 1);
+        }
+        '@ | Set-Content -Encoding utf8 passwordtest.nvgt
+        $out = & ./release/nvgt.exe passwordtest.nvgt 2>&1
+        $out | ForEach-Object { Write-Output $_ }
+        if ($LASTEXITCODE -ne 0) { throw "the engine exited with $LASTEXITCODE" }
+        if ($out -match "FAIL") { throw "password hashing did not behave as expected" }
+
+    - name: run the engine's test suite
+      shell: pwsh
+      run: |
+        $out = & ./release/nvgt.exe test/tests.nvgt 2>&1
+        $out | ForEach-Object { Write-Output $_ }
+        if ($LASTEXITCODE -ne 0) { throw "the test suite exited with $LASTEXITCODE" }
+        if (-not ($out -match "tests passed successfully")) { throw "the test runner did not report a passing run" }
+
+    - name: upload build
+      uses: actions/upload-artifact@v7
+      with:
+        name: nvgt-windows-${{ github.sha }}
+        path: release
+        retention-days: 3
+        if-no-files-found: error

@@ -12,6 +12,32 @@
  * 3. This notice may not be removed or altered from any source distribution.
 */
 
+/* blinddevs/nvgt change: how this library expects to be driven is documented here, because the
+ * library used to silently discard input when the host did not call monitor().
+ *
+ * - A touch_gesture_manager receives finger down, up, move and cancel events from the global
+ *   on_touch_finger_* handlers as soon as it is constructed. No polling call is required for taps,
+ *   multi-taps, swipes, flicks or compound swipes to work.
+ * - Call monitor() once per frame (every frame in which you pump events) for the time based
+ *   gestures: long press and hold. monitor() also resolves a pending tap as soon as its window
+ *   expires, rather than waiting for the next touch event.
+ * - If you never call monitor(), taps still resolve, but only when the next touch event arrives,
+ *   and long press and hold never fire.
+ * - The multi-tap window is max(tap_max_delay, multi_tap_timeout): a tap stays pending for
+ *   multi_tap_timeout milliseconds when that is larger than tap_max_delay, so raising
+ *   multi_tap_timeout lets a slower second tap join the chain.
+ * - swipe_min_dist is the minimum total travel from the finger's start position before a gesture
+ *   counts as a swipe. swipe_segment_threshold is the per-segment travel that triggers swipe
+ *   direction detection.
+ * - These fork changes are compile checked and logic tested in test/quick/touch_compiles.nvgt, but
+ *   they have NOT been exercised on touch hardware. Treat them as unverified on a real touchscreen
+ *   until someone with one has tried them.
+ * - Behaviour change: when an interface supports further taps in the chain, a pending single tap
+ *   now resolves after max(tap_max_delay, multi_tap_timeout), which is 600ms by default where it
+ *   used to be 250ms. Games that expect the old latency should set tap_max_delay to 250 and
+ *   multi_tap_timeout to 250.
+ */
+
 array<touch_gesture_manager@>@ _g_active_touch_managers = null;
 
 void _touch_manager_register(touch_gesture_manager@ mgr) {
@@ -47,9 +73,11 @@ bool _touch_evt_down(uint64 device, const touch_finger&inout finger) {
 	uint64 now = ticks();
 	for(int i = int(_g_active_touch_managers.length()) - 1; i >= 0; i--) {
 		touch_gesture_manager@ m = _g_active_touch_managers[i];
-		if (now - m.last_monitor_call_time < 250) {
-			m.internal_on_down(finger);
-		}
+		// blinddevs/nvgt: this used to require now - m.last_monitor_call_time < 250, so a host that
+		// did not call monitor() (and the first 250ms of any run) got no touch input at all.
+		// Every event is delivered now; the timestamp is still recorded as activity.
+		m.last_monitor_call_time = now;
+		m.internal_on_down(finger);
 	}
 	return true;
 }
@@ -59,9 +87,9 @@ bool _touch_evt_up(uint64 device, const touch_finger&inout finger) {
 	uint64 now = ticks();
 	for(int i = int(_g_active_touch_managers.length()) - 1; i >= 0; i--) {
 		touch_gesture_manager@ m = _g_active_touch_managers[i];
-		if (now - m.last_monitor_call_time < 250 || m.current_finger_count > 0) {
-			m.internal_on_up(finger);
-		}
+		// blinddevs/nvgt: no longer gated on a recent monitor() call, see _touch_evt_down above.
+		m.last_monitor_call_time = now;
+		m.internal_on_up(finger);
 	}
 	return true;
 }
@@ -71,9 +99,9 @@ bool _touch_evt_move(uint64 device, const touch_finger&inout finger, float dx, f
 	uint64 now = ticks();
 	for(int i = int(_g_active_touch_managers.length()) - 1; i >= 0; i--) {
 		touch_gesture_manager@ m = _g_active_touch_managers[i];
-		if (now - m.last_monitor_call_time < 250) {
-			m.internal_on_move(finger, dx, dy);
-		}
+		// blinddevs/nvgt: no longer gated on a recent monitor() call, see _touch_evt_down above.
+		m.last_monitor_call_time = now;
+		m.internal_on_move(finger, dx, dy);
 	}
 	return true;
 }
@@ -243,7 +271,7 @@ class touch_interface {
 		float allowed_dist = 0.0225f;
 		if (this.max_fingers_in_sequence > 1) allowed_dist = 1000.0f;
 
-		if (now - this.last_tap_time > this.parent.multi_tap_timeout || dist_sq > allowed_dist) {
+		if (now - this.last_tap_time > this.parent.tap_window || dist_sq > allowed_dist) {
 			this.tap_count = 0;
 		}
 		
@@ -284,7 +312,7 @@ class touch_interface {
 	}
 	void _monitor() {
 		if (@this.last_tap_func != null) {
-			if (ticks() - this.last_tap_time >= this.parent.tap_max_delay) {
+			if (ticks() - this.last_tap_time >= this.parent.tap_window) {
 				this.last_tap_func(this.last_tapped_finger, this.tap_count, this.current_tap_finger_count);
 				@this.last_tap_func = null;
 				@this.last_tapped_finger = null;
@@ -456,6 +484,8 @@ class touch_gesture_manager {
 	
 	~touch_gesture_manager() {
 		_touch_manager_unregister(this);
+		// blinddevs/nvgt: release keys held by the interfaces before they are dropped.
+		this._release_all_interfaces();
 		this.finger_map.delete_all();
 		this.interfaces.resize(0);
 	}
@@ -473,7 +503,12 @@ class touch_gesture_manager {
 	}
 
 	bool set_touch_interfaces(touch_interface@[] interfaces, bool append = false) {
-		if (!append) this.interfaces = interfaces;
+		if (!append) {
+			// blinddevs/nvgt: a touch interface dropped while one of its gestures held a key used
+			// to leave that key down forever. Release everything before replacing the list.
+			this._release_all_interfaces();
+			this.interfaces = interfaces;
+		}
 		else {
 			if (interfaces.length() <= 0) return false;
 			this.interfaces.extend(interfaces);
@@ -481,7 +516,32 @@ class touch_gesture_manager {
 		return true;
 	}
 
-	void clear_touch_interfaces() { this.interfaces.resize(0); }
+	void clear_touch_interfaces() {
+		// blinddevs/nvgt: release keys before the interfaces are dropped, see set_touch_interfaces.
+		this._release_all_interfaces();
+		this.interfaces.resize(0);
+	}
+
+	// blinddevs/nvgt: added so every path that drops a touch interface can release its held keys.
+	void _release_all_interfaces() {
+		for (uint i = 0; i < this.interfaces.length(); i++) {
+			if (@this.interfaces[i] != null) this.interfaces[i].force_release_all();
+		}
+	}
+
+	// blinddevs/nvgt: added because pending taps were resolved only from monitor(), so a host that
+	// did not poll lost them. Any incoming touch event resolves them now.
+	void _flush_pending_taps() {
+		for (uint i = 0; i < this.interfaces.length(); i++) {
+			if (@this.interfaces[i] != null) this.interfaces[i]._monitor();
+		}
+	}
+
+	// blinddevs/nvgt: added so multi_tap_timeout actually controls the multi-tap window. Taps used
+	// to resolve after tap_max_delay no matter what multi_tap_timeout was set to.
+	uint get_tap_window() const property {
+		return this.multi_tap_timeout > this.tap_max_delay ? this.multi_tap_timeout : this.tap_max_delay;
+	}
 
 	void dispatch_release(touch_screen_finger@ finger) {
 		uint len = this.interfaces.length();
@@ -497,6 +557,9 @@ class touch_gesture_manager {
 	}
 
 	bool internal_on_down(const touch_finger&inout raw_finger) {
+		// blinddevs/nvgt: resolve a tap that has been waiting out its window before this finger can
+		// join the chain, so taps do not depend on the host calling monitor().
+		this._flush_pending_taps();
 		if (this.finger_map.exists("" + raw_finger.id)) return false;
 		this._last_input_time = ticks();
 		touch_screen_finger new_finger(raw_finger);
@@ -516,6 +579,7 @@ class touch_gesture_manager {
 	}
 	
 	bool internal_on_cancel(const touch_finger&inout raw_finger) {
+		this._flush_pending_taps(); // blinddevs/nvgt: see internal_on_down.
 		string key = "" + raw_finger.id;
 		if (this.finger_map.exists(key)) {
 			this._last_input_time = ticks();
@@ -546,6 +610,7 @@ class touch_gesture_manager {
 	}
 
 	bool internal_on_up(const touch_finger&inout raw_finger) {
+		this._flush_pending_taps(); // blinddevs/nvgt: see internal_on_down.
 		string key = "" + raw_finger.id;
 		if (this.finger_map.exists(key)) {
 			this._last_input_time = ticks();
@@ -614,7 +679,11 @@ class touch_gesture_manager {
 				finger.is_moving_too_much_for_hold = true;
 
 			float dist_sq_chunk = (finger.last_swipe_pos - finger.current_pos).length_square();
-			if (dist_sq_chunk > (this.swipe_segment_threshold * this.swipe_segment_threshold)) { 
+			// blinddevs/nvgt: swipe_min_dist used to be declared and never read. It is now the
+			// minimum total travel from the start position before a gesture counts as a swipe;
+			// swipe_segment_threshold remains the per-segment travel that starts detection.
+			float dist_sq_from_start = (finger.start_pos - finger.current_pos).length_square();
+			if (dist_sq_from_start >= (this.swipe_min_dist * this.swipe_min_dist) && dist_sq_chunk > (this.swipe_segment_threshold * this.swipe_segment_threshold)) { 
 				vector diff = finger.current_pos - finger.last_swipe_pos;
 				int swipe_dir = detect_swipe_direction(diff);
 				

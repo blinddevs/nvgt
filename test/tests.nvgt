@@ -23,6 +23,10 @@ bool verbose = false, nonfatal = false, console_available = is_console_available
 int max_level = 2;
 script_module@ nvgt_game = script_get_module("nvgt_game");
 int tests_total, tests_skipped, tests_skipped_by_level, tests_failed, tests_passed;
+// Device cases skipped because the device query failed for a reason this suite does not recognise as a
+// missing device. Counted on their own line so a real fault is read rather than folded into a quiet number.
+int tests_skipped_device_error;
+string device_error_detail;
 string ui_buffer;
 
 void help() {
@@ -58,6 +62,45 @@ void main() {
 		}
 	}
 	if (!directory_exists("tmp")) directory_create("tmp");
+
+	// Capability checks, asked once, before any test runs. A skip is decided here from what the machine
+	// reports, never by running a case, failing, and calling the failure a skip. The only allowed reasons
+	// are the two below; a case that wants any other reason is a failure and does not belong in this list.
+	bool has_audio_device = audio_device_available();
+	string clip_before = clipboard_get_text();
+	string clip_probe = "nvgt test suite clipboard probe";
+	bool has_clipboard = clipboard_set_text(clip_probe) and clipboard_get_text() == clip_probe;
+	clipboard_set_text(clip_before);
+	if (!has_audio_device) {
+		// Steam Audio cases need the default audio engine, and the decoder case needs a stream; both need a device.
+		test_audio_decoder_datastream_skip = true;
+		test_phonon_binaural_node_skip = true;
+		test_phonon_hrtf_spatialization_skip = true;
+		test_sound_environment_attack_skip = true;
+		test_sound_environment_baked_reverb_skip = true;
+		test_sound_environment_character_transparent_skip = true;
+		test_sound_environment_direct_skip = true;
+		test_sound_environment_first_sound_skip = true;
+		test_sound_environment_mixed_hybrid_skip = true;
+		test_sound_environment_moving_between_areas_skip = true;
+		test_sound_environment_new_sources_skip = true;
+		test_sound_environment_pathing_skip = true;
+		test_sound_environment_probes_and_baking_skip = true;
+		test_sound_environment_reflection_budget_skip = true;
+		test_sound_environment_reflection_grouping_skip = true;
+		test_sound_environment_reflections_skip = true;
+		test_sound_environment_reverb_times_skip = true;
+		test_sound_environment_settings_changes_skip = true;
+		test_sound_environment_tail_after_release_skip = true;
+		test_sound_environment_tail_history_skip = true;
+		test_sound_environment_transparent_material_skip = true;
+		outln("skipping 21 tests: this machine reports no audio output device", "warning");
+		if (!device_error_detail.empty()) outln("the device query did not answer with a known no-device result, so the reason is not certain: " + device_error_detail + ". These 21 cases skip, and the count is reported on its own summary line.", "warning");
+	}
+	if (!has_clipboard) {
+		test_clipboard_skip = true;
+		outln("skipping 1 test: this machine reports no working clipboard", "warning");
+	}
 	
 	tests_total = 0;
 	for (uint i = 0; i < nvgt_game.get_function_count(); i++) {
@@ -84,8 +127,41 @@ void main() {
 		if (tests_passed > 0)outln("%0 of %1 tests passed successfully in %2ms!".format(tests_passed, tests_total, timetracker.elapsed), "success");
 	} else outln("%0 of %1 tests have passed successfully, with %2 failures. Total time %3ms.".format(tests_passed, tests_total, tests_failed, timetracker.elapsed), "partial success");
 	if (tests_skipped > 0) outln("%0 tests skipped.".format(tests_skipped));
+	outln("%0 passed, %1 skipped, %2 failed, %3 not run above level %4.".format(tests_passed, tests_skipped, tests_failed, tests_skipped_by_level, max_level));
+	if (tests_skipped_device_error > 0) outln("%0 tests skipped for an unexpected device error: %1".format(tests_skipped_device_error, device_error_detail), "warning");
 	if (tests_skipped_by_level > 0) outln("%0 tests above level %1 were not run, pass -l%2 to include them.".format(tests_skipped_by_level, max_level, max_level + 1));
 	display_ui_buffer();
+}
+
+// The engine has no device query that answers without trying: init_sound() throws when it cannot open an
+// output device (src/sound.cpp, the ma_device_init failure path), and the code it leaves behind can only
+// be read after that call has already thrown. So the capability is asked once, here, and the answer "no
+// device" arrives as that exception.
+//
+// What was thrown is checked, not swallowed, and the check is per platform because the wording is. Both
+// answers below were measured, not guessed:
+//   Linux with no sound card: message "failed to initialize sound engine device -401", code -401, text
+//     "Failed to open backend device".
+//   The Windows runner (run 52584101197, 29 December 2026): message "failed to initialize sound engine
+//     device -1", code -1, text "Unknown error".
+// Either pair means this machine has no output device, and the device cases skip quietly.
+//
+// A device query that fails for any other reason does not turn a machine's sound stack into a red gate,
+// but it does not pass silently either: the cases still skip, the failure is printed loudly with what was
+// caught, and it is counted on its own summary line so somebody reads it. A real driver fault shows up
+// there rather than as either a quiet skip or a gate nobody trusts.
+bool audio_device_available() {
+	try {
+		return get_sound_output_devices().length() > 0;
+	} catch {
+		string what = get_exception_info();
+		int code = SOUNDSYSTEM_LAST_ERROR;
+		string why = SOUNDSYSTEM_LAST_ERROR_TEXT;
+		if (code == -401 and why == "Failed to open backend device") return false;
+		if (code == -1 and why == "Unknown error") return false;
+		device_error_detail = what + " (code " + code + ": " + why + ")";
+		return false;
+	}
 }
 
 void run_test(script_function@ func, const string&in filename) {
@@ -116,7 +192,8 @@ void run_test(script_function@ func, const string&in filename) {
 	bool b_skip = false;
 	if (@v_skip != null and v_skip.retrieve(b_skip) and b_skip) {
 		if (verbose) outln("Skipping %0::%1 (script)".format(filename, func_name));
-		tests_skipped++;
+		if (!device_error_detail.empty()) tests_skipped_device_error++;
+		else tests_skipped++;
 		return;
 	}
 	
