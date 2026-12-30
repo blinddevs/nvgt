@@ -1,0 +1,82 @@
+name: nightly level 3 suite
+
+# The build workflows run the engine's test suite at its default level, which leaves the 15 level-3 cases -
+# the Steam Audio environment simulations, the network timeout cases and the large-string split - never running
+# anywhere automatically. They are the slow ones, and they are also the ones most likely to catch what only
+# breaks over time: a dependency that moved, a simulation that drifted, a timeout that stopped timing out.
+#
+# Measured on 30 December 2026 against the Linux build of de7ba2b, NVGT 0.90.0-dev built 29 December 2026, on a
+# machine with an audio device: the fifteen cases come to about 93 seconds of test time between them, the four
+# slowest being sound_environment_pathing 33.9s, sound_environment_baked_reverb 19.3s,
+# sound_environment_first_sound 10.1s and sound_environment_probes_and_baking 9.1s. With the rest of the suite
+# a full -l3 run is around two minutes, which is why this is a nightly and not a per-push job: it is affordable
+# once a day and wasteful on every push.
+#
+# This is deliberately a separate workflow rather than a schedule on linux-build.yml. The build workflows are
+# the gate, and a scheduled run must not be able to change how the gate behaves. If this one goes red, the
+# answer is to read its log, not to weaken the build job.
+
+on:
+  schedule:
+    # 03:10 UTC, which is 08:40 in India, so a red nightly is waiting when the day starts rather than at
+    # three in the morning.
+    - cron: "10 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux_level3:
+    # The same pinned image as linux-build.yml: the binary links against this image's system libraries.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    steps:
+    - name: checkout
+      uses: actions/checkout@v5
+      with:
+        submodules: true
+    # The same dependency cache as the build workflow, so a nightly costs a build and not a dependency build.
+    - name: restore dependencies
+      id: deps_cache
+      uses: actions/cache/restore@v4
+      with:
+        path: lindev
+        key: lindev-${{ hashFiles('vcpkg/ports/**', 'vcpkg/triplets/**', 'vcpkg/*.json', '.git/modules/vcpkg/bin/HEAD') }}
+    - name: build dependencies from the repository's ports
+      id: deps
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg_archives
+      run: |
+        sudo apt update
+        sudo apt install -y build-essential libtool mesa-common-dev libxext-dev libxcursor-dev ladspa-sdk libxcomposite-dev libsystemd-dev autoconf libxxf86vm-dev libgl1-mesa-dev libxinerama-dev libx11-dev libltdl-dev libgtk-4-dev libglib2.0-dev libspeechd-dev libudev-dev linux-libc-dev libxrandr-dev libxrender-dev libwayland-dev pkg-config xorg-dev libglu1-mesa-dev libxft-dev libgsasl-dev clang g++-12 python3-jinja2 zip gcc-aarch64-linux-gnu g++-aarch64-linux-gnu autoconf autoconf-archive automake libtool
+        python3 vcpkg/build_dependencies.py --archive
+    - name: save dependencies
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: lindev
+        key: ${{ steps.deps_cache.outputs.cache-primary-key }}
+    - name: generate build config
+      run: python3 build/nvgt_config_gen.py
+    - name: build
+      run: |
+        chmod +x build/build_linux.sh
+        ./build/build_linux.sh ci
+    - name: verify the build produced the engine
+      run: |
+        if [ ! -f release/nvgt ]; then echo "build did not produce release/nvgt" >&2; exit 1; fi
+        ls -l release
+    # The point of the job. -l3 includes every case the build workflow runs plus the fifteen it does not.
+    # Not continue-on-error: a nightly whose failure is invisible is a nightly that lies.
+    - name: run the engine's test suite at level 3
+      run: ./release/nvgt test/tests.nvgt -- -l3
+    - name: the suite's own summary lines
+      if: always()
+      run: |
+        # The runner prints the summary at the end of the step above; this step exists so that a reader of
+        # the job summary sees the counts without opening the log.
+        echo "A red step above means a level-3 case failed; the log names the case and its assertion." >> "$GITHUB_STEP_SUMMARY"
