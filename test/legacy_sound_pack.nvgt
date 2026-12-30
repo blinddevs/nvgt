@@ -72,12 +72,19 @@ void main() {
 	@sound_default_pack = q;
 	// 5. Load through the legacy sound path, out of the pack, and play. Only on a machine that has an output
 	// device: without one the plugin cannot create a stream, which says nothing about this configuration.
-	if (sound_output_device_count == 0) {
-		say("device: none, so loading and playing a sound are not attempted here");
+	// The runner decides, not a device count: a headless Linux box lists ALSA devices it cannot open, so a
+	// count is not evidence that a stream can be created. Pass expect_playback on a machine with working
+	// sound (nvgt legacy_sound_pack.nvgt expect_playback) to assert the rest.
+	bool expect_playback = false;
+	for (uint i = 0; i < ARGS.length(); i++) {
+		if (ARGS[i] == "expect_playback") expect_playback = true;
+	}
+	if (!expect_playback) {
+		say("playback not asserted: pass expect_playback on a machine with working sound");
 		say("LEGACY PACK OK");
 		return;
 	}
-	say("device: " + sound_output_device_count + " output device(s)");
+	say("device: " + sound_output_device_count + " output device(s), playback expected");
 	if (!s.load("tone.wav")) {
 		say("FAIL the legacy sound object could not load from the pack");
 		say("LEGACY PACK FAILED");
