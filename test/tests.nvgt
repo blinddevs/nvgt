@@ -152,7 +152,12 @@ void main() {
 // there rather than as either a quiet skip or a gate nobody trusts.
 bool audio_device_available() {
 	try {
-		return get_sound_output_devices().length() > 0;
+		// A list is not a device. Since the engine starts silently instead of throwing when no device can be
+		// opened, a headless machine still lists the ALSA entries it cannot open, and a non-empty list would
+		// make every device case run on a machine that cannot play anything. sound_output_device reports -1
+		// when the engine came up with no device attached, which is the fact these cases need.
+		if (get_sound_output_devices().length() == 0) return false;
+		return sound_output_device >= 0;
 	} catch {
 		string what = get_exception_info();
 		int code = SOUNDSYSTEM_LAST_ERROR;
