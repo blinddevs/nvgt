@@ -1,0 +1,25 @@
+/**
+	Derives a key of any length from a password and a salt with PBKDF2 and HMAC-SHA256.
+	string string_pbkdf2(const string&in password, const string&in salt, uint rounds, uint key_length = 32, bool binary = false)
+	## Arguments:
+		* const string&in password: The password or passphrase to derive from.
+		* const string&in salt: The salt. Use a random one per password and store it beside the result, because the same password and salt always give the same key.
+		* uint rounds: How many times to fold the hash. More rounds cost an attacker more work and cost the program the same.
+		* uint key_length: How many bytes to produce, 32 by default.
+		* bool binary: Return the raw bytes instead of their hexadecimal text.
+	## Returns:
+		string: The derived key as hexadecimal text, or as raw bytes when binary is true.
+	## Remarks:
+		This is for turning a password into an encryption key, which is the one job password_hash() cannot do: a password hash is deliberately one way and its output is text meant for storage, while this produces bytes you can hand to string_aes_encrypt(). If you only need to check a password at login, use password_hash() and password_verify() instead; Argon2id is a better password hash than PBKDF2 and this build already has it.
+		The salt is not secret and must not be reused between passwords: without a unique salt, two users with the same password produce the same key, and a precomputed table answers for every account at once.
+		Cost is linear in rounds. A login can afford a hundred thousand rounds; anything that runs per frame cannot.
+		This is the RFC 8018 construction with HMAC-SHA256 as the pseudorandom function, written out in the engine so the loop is the standard one rather than something a script reimplements.
+*/
+
+// Example:
+void main() {
+	// The usual published vector: password "password", salt "salt", one round.
+	string key = string_pbkdf2("password", "salt", 1);
+	alert("pbkdf2", key);
+	// Expected: 120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b
+}

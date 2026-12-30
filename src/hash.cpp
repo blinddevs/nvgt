@@ -74,6 +74,57 @@ std::string sha512(const std::string& message, bool binary) {
 		return Poco::DigestEngine::digestToHex(digest);
 }
 
+std::string u32beToByteString(uint32_t num); // Defined below, used by the PBKDF2 loop above it.
+
+// HMAC-SHA256, the RFC 2104 construction. Poco's HMACEngine only accepts a digest engine that exposes BLOCK_SIZE and
+// DIGEST_SIZE as constants, which SHA1Engine does and SHA2Engine does not, so the two pad hashes are done here instead of
+// instantiating it with SHA-256.
+std::string hmac_sha256(const std::string& key, const std::string& message, bool binary) {
+	const size_t block_size = 64; // SHA-256's block size in bytes.
+	std::string block_key = key.size() > block_size? sha256(key, true) : key;
+	block_key.resize(block_size, '\0');
+	std::string inner_pad(block_size, '\0'), outer_pad(block_size, '\0');
+	for (size_t i = 0; i < block_size; i++) {
+		inner_pad[i] = block_key[i] ^ 0x36;
+		outer_pad[i] = block_key[i] ^ 0x5c;
+	}
+	Poco::SHA2Engine inner(Poco::SHA2Engine::SHA_256);
+	inner.update(inner_pad);
+	inner.update(message);
+	auto inner_digest = inner.digest();
+	Poco::SHA2Engine outer(Poco::SHA2Engine::SHA_256);
+	outer.update(outer_pad);
+	outer.update((const char*)&inner_digest[0], inner_digest.size());
+	auto digest = outer.digest();
+	if (binary)
+		return std::string((const char*)&digest[0], digest.size());
+	else
+		return Poco::DigestEngine::digestToHex(digest);
+}
+
+// PBKDF2 with HMAC-SHA256, the RFC 8018 construction. Written out rather than taken from Poco because the engine only
+// ships the pieces, and the loop is short enough to read: each block is the salt plus a big endian block number, hashed
+// with the password as key, then folded over itself the requested number of rounds.
+std::string pbkdf2(const std::string& password, const std::string& salt, uint32_t rounds, uint32_t key_length, bool binary) {
+	if (rounds < 1) rounds = 1;
+	if (key_length < 1) key_length = 32;
+	std::string derived;
+	for (uint32_t block = 1; derived.size() < key_length; block++) {
+		std::string block_salt = salt + u32beToByteString(block);
+		std::string accumulated = hmac_sha256(password, block_salt, true);
+		std::string previous = accumulated;
+		for (uint32_t round = 1; round < rounds; round++) {
+			previous = hmac_sha256(password, previous, true);
+			for (size_t i = 0; i < accumulated.size(); i++) accumulated[i] ^= previous[i];
+		}
+		derived += accumulated;
+	}
+	derived.resize(key_length);
+	if (binary)
+		return derived;
+	return Poco::DigestEngine::digestToHex(std::vector<unsigned char>(derived.begin(), derived.end()));
+}
+
 std::string u32beToByteString(uint32_t num) {
 	std::string ret;
 	ret.push_back((num >> 24) & 0xFF);
@@ -193,4 +244,6 @@ void RegisterScriptHash(asIScriptEngine* engine) {
 	engine->RegisterGlobalFunction(_O("uint crc32(const string& in data)"), asFUNCTION(crc32), asCALL_CDECL);
 	engine->RegisterGlobalFunction(_O("uint adler32(const string& in data)"), asFUNCTION(adler32), asCALL_CDECL);
 	engine->RegisterGlobalFunction(_O("uint HOTP(const string& in key, uint64 counter, uint digits = 6)"), asFUNCTION(hotp), asCALL_CDECL);
+	engine->RegisterGlobalFunction(_O("string string_hmac_sha256(const string& in key, const string& in data, bool binary = false)"), asFUNCTION(hmac_sha256), asCALL_CDECL);
+	engine->RegisterGlobalFunction(_O("string string_pbkdf2(const string& in password, const string& in salt, uint rounds, uint key_length = 32, bool binary = false)"), asFUNCTION(pbkdf2), asCALL_CDECL);
 }
