@@ -133,10 +133,15 @@ void main() {
 	display_ui_buffer();
 }
 
-// The engine has no device query that answers without trying: init_sound() throws when it cannot open an
-// output device (src/sound.cpp, the ma_device_init failure path), and the code it leaves behind can only
-// be read after that call has already thrown. So the capability is asked once, here, and the answer "no
-// device" arrives as that exception.
+// The engine used to have no device query that answered without trying: init_sound() threw when it could
+// not open an output device, so the answer "no device" arrived as that exception. That is no longer true.
+// The engine now starts silently with no device attached (the -401 fallback in src/sound.cpp), so "the
+// device list threw" is not a way to detect a headless machine any more, and neither is a non-empty list:
+// a machine with no sound card still lists the ALSA entries it cannot open.
+//
+// What the cases actually need is whether a device OPENED, and the engine answers that directly:
+// sound_output_device is -1 when the engine came up with no device. This probe asks that first, and keeps
+// the exception handling below for the platforms and the versions that still throw.
 //
 // What was thrown is checked, not swallowed, and the check is per platform because the wording is. Both
 // answers below were measured, not guessed:
