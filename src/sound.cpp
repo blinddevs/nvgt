@@ -331,9 +331,13 @@ public:
 			cfg.pUserData = this;
 			g_soundsystem_last_error = ma_device_init(&g_sound_context, &cfg, &*device);
 			if (g_soundsystem_last_error != MA_SUCCESS) {
-				engine.reset();
+				// No audio device: a server, a container, a CI machine, or a desktop with the sound card taken away. Throwing
+				// here means the program cannot start at all, which is the difference between a server that runs and one that
+				// does not. Fall back to an engine with no device instead: sounds can still be created, mixed and read, they
+				// are simply never heard, and sound_output_devices reports an empty list rather than failing. The error stays
+				// readable in SOUNDSYSTEM_LAST_ERROR so a script that cares can tell it is running silently.
 				device.reset();
-				throw runtime_error(Poco::format("failed to initialize sound engine device %d", int(g_soundsystem_last_error)));
+				flags = static_cast<engine_flags>(flags | NO_DEVICE);
 			}
 		}
 
