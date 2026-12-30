@@ -1,0 +1,76 @@
+// Acceptance test for the legacy sound configuration (legacy_sound=1).
+//
+// The point of that configuration is that a BGT project can load a pack and play out of it. So this does
+// exactly that through the legacy path and nothing else: build a pack with the plugin's own pack object,
+// reopen it, point sound_default_pack at it, load a sound out of the pack with the legacy sound object, and
+// play it. It writes its findings to legacy_test.out, and the workflow fails the job if the last line is not
+// LEGACY PACK OK, because a test whose failure is only visible to someone reading a log is not a gate.
+//
+// It deliberately does not use the engine's sound system: in this configuration there is none.
+
+void say(const string&in line) {
+	file f;
+	f.open("legacy_test.out", "ab");
+	f.write(line + "\n");
+	f.close();
+}
+
+void main() {
+	file reset;
+	reset.open("legacy_test.out", "wb");
+	reset.close();
+	// 1. The plugin's names are the ones present. If the engine's sound system had been registered instead,
+	// these would be the modern types and the rest of this test would be meaningless.
+	sound s;
+	mixer m;
+	pack p;
+	say("types: sound, mixer and pack came from the plugin");
+	say("master volume: " + get_sound_master_volume());
+	// 2. Make something to play.
+	tone_synth tone;
+	tone.freq_ms(440, 100);
+	if (!tone.write_wave_file("legacy_tone.wav")) {
+		say("FAIL could not write a wav to put in the pack");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	// 3. Build a pack with the plugin's pack object.
+	if (!p.open("legacy_pack.dat", PACK_OPEN_MODE_CREATE, true)) {
+		say("FAIL could not create a pack");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	if (!p.add_file("legacy_tone.wav", "tone.wav")) {
+		say("FAIL could not add a file to the pack");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	p.close();
+	// 4. Reopen it and check the file is really there.
+	pack q;
+	if (!q.open("legacy_pack.dat", PACK_OPEN_MODE_READ)) {
+		say("FAIL could not reopen the pack");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	if (!q.file_exists("tone.wav") || q.get_file_size("tone.wav") == 0) {
+		say("FAIL the pack does not contain the file it was given");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	say("pack: " + q.get_file_size("tone.wav") + " bytes in tone.wav");
+	// 5. Load through the legacy sound path, out of the pack, and play.
+	@sound_default_pack = q;
+	if (!s.load("tone.wav")) {
+		say("FAIL the legacy sound object could not load from the pack");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	say("loaded from pack: " + s.get_length() + " ms");
+	if (!s.play()) {
+		say("FAIL the loaded sound would not play");
+		say("LEGACY PACK FAILED");
+		return;
+	}
+	say("LEGACY PACK OK");
+}

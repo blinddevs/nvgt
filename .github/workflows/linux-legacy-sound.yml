@@ -73,9 +73,15 @@ jobs:
         ls -l release
     # Not continue-on-error: a suite that crashes or fails has to make this job red. It used to be allowed
     # to fail, which meant a crashed suite and a green step looked the same from the outside.
-    # The acceptance test for this configuration loads a pack through the legacy path and plays from it.
-    # Until that exists, the build itself is the signal: it is the first time the plugin's sources meet
-    # this engine's headers with the macro defined.
+    # The acceptance test for this configuration: it loads a pack through the legacy path and plays a sound
+    # out of it. The job is red unless the last line the test writes is LEGACY PACK OK, so a test that
+    # reports a failure only into a log does not pass quietly.
+    - name: acceptance test - load a pack and play from it
+      run: |
+        cd release
+        ./nvgt ../test/legacy_sound_pack.nvgt
+        cat legacy_test.out
+        tail -n 1 legacy_test.out | grep -q "^LEGACY PACK OK$" || { echo "the legacy pack acceptance test did not pass" >&2; exit 1; }
     # A tarball rather than the bare directory: an artifact made of files loses the executable bit, so
     # every consuming workflow would have to remember to chmod +x the compiler before it could run it.
     # tar keeps the mode, and one file is easier to fetch than a tree.
