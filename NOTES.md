@@ -92,3 +92,25 @@ two methods BGT calls, hand it to `sound::load`). The include's own breakage is 
 The general shape: when a case covers more than the change under test, its first red says nothing about the
 change. Keep the assertion inside the change's edge, and record what lies outside it where the next person
 will look.
+
+## A count that looked like new coverage was a measurement artifact
+
+On 30 December 2026 the no-audio-device fallback landed and the CI runner's suite went from 169 passed and
+10 skipped (run 52722527454, before the fallback) to 178 passed and 1 skipped (run 52722554795, with it). That
+looked like nine audio cases starting to run, and it was reported that way. It was wrong.
+
+A headless Linux runner lists ALSA devices it cannot open. The suite's probe asked whether the device list was
+non-empty, so after the fallback - which lets the engine start with no device attached - the probe said yes and
+nine device cases ran on a machine that cannot play anything. sound_environment_new_sources then failed there
+deterministically, waiting for a reverb tail that could not arrive. Commit 6ebc261 changed the probe to ask
+`sound_output_device >= 0` instead, and that is a fix to a measurement, not to a feature: the fallback still
+does what it says, which is start instead of dying, and the cases skip again on a machine with no working
+device.
+
+The corrected numbers, on the same runner: 169 passed and 10 skipped before the fallback, 170 passed and 10
+skipped after it and after the probe fix, with 195 tests in all.
+
+Two things to carry forward. A count that improves is evidence only if you can say which cases moved and
+whether they had any business running. And the open coverage question is the twelve Steam Audio environment
+cases: they skip on every machine without a working output device, which is every CI runner, so nothing tests
+them there. Making them run without a device is its own piece of work and has not been done.
