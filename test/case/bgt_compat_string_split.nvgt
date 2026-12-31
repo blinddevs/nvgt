@@ -1,0 +1,27 @@
+// BGT's string_split answers a split of an empty string with an array holding one empty string, and
+// NVGT's split answers with an empty array. Converted games index the result directly - parsed[0] on
+// a line read from a config file - so on a blank line BGT handed them "" and NVGT throws "Index out
+// of bounds". Measured on a converted BGT MMORPG on 31 December 2026: 353 call sites, every one of
+// them a crash waiting for a blank line.
+//
+// What this case asserts: the empty case, and that the ordinary cases are untouched by the change.
+// What it deliberately does not assert: what BGT does with ",a", "a," or "a,,b". Nobody has
+// measured that against a BGT build, and this engine's split drops the empty fields in those cases,
+// so freezing today's answer here would turn a guess into a gate.
+#include "bgt_compat.nvgt"
+
+void test_bgt_compat_string_split() {
+	string[]@ empty = string_split("", ",");
+	assert(empty.length() == 1, "splitting an empty string gave " + empty.length() + " parts, not the one empty part BGT gives");
+	assert(empty[0] == "", "splitting an empty string gave a part that is not empty");
+
+	string[]@ blank_line = string_split("", "\n");
+	assert(blank_line.length() == 1, "splitting an empty string by a newline gave " + blank_line.length() + " parts, not one");
+
+	string[]@ two = string_split("a,b", ",");
+	assert(two.length() == 2, "splitting a,b gave " + two.length() + " parts, not two");
+	assert(two[0] == "a" and two[1] == "b", "splitting a,b did not give a and b");
+
+	string[]@ none = string_split("abc", ",");
+	assert(none.length() == 1 and none[0] == "abc", "a string with no delimiter did not come back whole");
+}

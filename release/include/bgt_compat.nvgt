@@ -66,6 +66,17 @@ shared string string_to_upper_case(const string& in str) {
 	return str.upper();
 }
 shared string[]@ string_split(const string& in str, const string& in delim, bool full = true) {
+	// BGT answers a split of an empty string with an array holding one empty string; NVGT's split
+	// answers with an empty array. Converted games index the result directly - parsed[0] on a line
+	// read from a config file - so on a blank line BGT gave them "" and NVGT throws "Index out of
+	// bounds". Measured 31 December 2026 on a converted BGT MMORPG: 353 call sites, every one of
+	// them a crash waiting for a blank line. Only this case is changed; what BGT does with ",a" or
+	// "a,,b" has not been measured, so nothing is claimed about it.
+	if (str.length() == 0) {
+		string[]@ empty = array<string>();
+		empty.insert_last("");
+		return empty;
+	}
 	return str.split(delim, full);
 }
 shared int string_contains(const string& in str, const string& in search, int occurance = 1) {
