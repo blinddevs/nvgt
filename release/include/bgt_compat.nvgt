@@ -158,12 +158,12 @@ string number_to_hex_string(double value) {
 	bool negative = n < 0;
 	uint64 u = negative? uint64(-n) : uint64(n);
 	if (u == 0) return "0";
-	string digits = "0123456789abcdef", out = "";
+	string digits = "0123456789abcdef", hex = "";
 	while (u > 0) {
-		out = digits.substr(int(u % 16), 1) + out;
+		hex = digits.substr(int(u % 16), 1) + hex;
 		u /= 16;
 	}
-	return negative? "-" + out : out;
+	return negative? "-" + hex : hex;
 }
 
 // BGT reported where the mouse was inside the game window. NVGT has no window-space mouse position to report,
