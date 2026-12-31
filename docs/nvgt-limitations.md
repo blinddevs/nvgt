@@ -53,8 +53,14 @@ week. A branch with a green run that nobody merged is a failure, not progress.
 - Desktop paths answer with the empty constants the include already had, and mouse position answers 0: NVGT has
   no portable desktop location and no window-space mouse position, and a guessed value is worse than one a
   game can test for.
-- Proof outstanding: the four games compiling against this build with empty error lists. Until that lands this
-  is added, not fixed.
+- Proof, 31 December 2026, compiling the four against this build: minefield compiles with an empty error list
+  as it stands, and bluesky compiles empty once two of its own shims are deleted, because they now collide with
+  these. active-soundscape-engine still fails on eleven `var@&` to `dictionary@` conversions and sengokujidai on
+  sixteen `goto`s plus a `uint64[]@&` conversion - decompiler classes, not `bgt_compat`, so nothing is missing
+  for them here.
+- The directory functions answer `DIRECTORY_HOME`, not the empty constant. Empty was tried first and breaks
+  real ports: bluesky builds its save paths from the answer, so an empty string roots them at the filesystem,
+  and desafio-musical writes a high-score file from it.
 
 ## Open
 
