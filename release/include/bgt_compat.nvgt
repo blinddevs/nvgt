@@ -149,10 +149,17 @@ const string get_DIRECTORY_MY_DOCUMENTS() property {
 //screen reader legacy function
 // Try to use NVGT's screen reader functions where possible. They are both much more efficient, and more powerful.
 bool screen_reader_is_running(int reader) {
-	if (reader == 1 and screen_reader_detect() == "JAWS") return (true);
-	if (reader == 2 and screen_reader_detect() == "SYSTEM_ACCESS") return (true);
-	if (reader == 4 and screen_reader_detect() == "NVDA") return (true);
-	return (false);
+	// A screen reader is running if one was detected at all. The three comparisons this used to
+	// make - JAWS, SYSTEM_ACCESS, NVDA - answered false to everything else, so a port asking about
+	// JAWS while NVDA ran got false, and on Linux every port got false. Converted games gate their
+	// keyboard hook and sometimes their speech on this answer, in the shape
+	// `if (screen_reader_is_running(1)) install_keyhook();`, so they ran with no keys and no
+	// speech: alchemist and gold-dollar read their menus only after this change. The argument
+	// stays because BGT's signature has it; which reader was asked about cannot change the answer,
+	// since a reader that is running is the only thing the question can honestly be about.
+	string d = screen_reader_detect();
+	if (d.length() == 0 or d == "NONE") return (false);
+	return (true);
 }
 //screen reader constants
 const int JAWS = 1, WINDOW_EYES = 2, SYSTEM_ACCESS = 3, NVDA = 4;
