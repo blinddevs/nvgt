@@ -1,0 +1,44 @@
+// set_current_voice(0) must select a real voice, not the built-in fallback.
+//
+// Measured 31 December 2026 on a machine with no audio device, from a converted game and then outside any
+// game. One tts_voice, speak is heard; set_current_voice(1), speak is heard; a brand new tts_voice that sets
+// index 0 says nothing at all, while every call returns true. get_voice_count() reports 2.
+//
+// The cause is the order of the voice list, not the switch and not playback. tts_voice::refresh() appended
+// each engine's voices in registration order, and the built-in fallback engine is registered first, so voice 0
+// was the fallback: the robotic voice where a machine has speech of its own, and - because the fallback renders
+// to PCM and a machine with no audio device never plays it - silence where it has none. refresh() already
+// avoids selecting the fallback at construction, in its own words "at all costs", so a list that put it first
+// contradicted the rest of the function. Index 1 was a system voice, which is why index 1 spoke.
+//
+// What this case asserts: when there is more than one voice, voice 0 is not the fallback, and switching to
+// index 0 keeps a voice that still speaks.
+// What it deliberately does not assert: how many voices a machine has, which voices they are, or that the
+// selected voice renders audible PCM - a speech dispatcher engine speaks to the device and answers
+// speak_to_memory with nothing, so that half is reported instead.
+const int test_tts_set_current_voice_level = 2;
+
+void test_tts_set_current_voice() {
+	tts_voice voice;
+	int count = voice.voice_count;
+	if (count < 1) {
+		outln("no tts voice on this machine, so there is no voice 0 to switch to");
+		return;
+	}
+	if (count > 1) assert(voice.get_voice_name(0) != "builtin fallback voice", "voice 0 is the built-in fallback voice, so set_current_voice(0) - which converted games use to mean the default voice - selects the fallback instead of a real one");
+	assert(voice.set_current_voice(0), "set_current_voice(0) returned false on a voice that reports " + count + " voices; either index 0 is a valid voice or the call has to say it is not");
+	if (count > 1) assert(voice.get_voice_name(0) != "builtin fallback voice", "after set_current_voice(0) the selected voice is the built-in fallback, not a real voice");
+	bool said = voice.speak("testing four five six");
+	assert(said, "speak() returned false immediately after set_current_voice(0) on a voice that reports " + count + " voices");
+	string rendered = voice.speak_to_memory("testing one two three");
+	if (rendered.length() > 0) {
+		int peak = 0;
+		for (uint i = 44; i + 1 < rendered.length(); i += 2) {
+			int sample = int(character_to_ascii(rendered[i])) | (int(character_to_ascii(rendered[i + 1])) << 8);
+			if (sample >= 32768) sample -= 65536;
+			if (sample < 0) sample = -sample;
+			if (sample > peak) peak = sample;
+		}
+		assert(peak > 0, "after set_current_voice(0) the voice renders " + rendered.length() + " bytes of silence while every call still reports success");
+	}
+}

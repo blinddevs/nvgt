@@ -309,8 +309,11 @@ bool tts_voice::set_voice(int voice) {
 		nvgt_pitch = get_pitch();
 		nvgt_volume = get_volume();
 	}
+	// The engine is asked first and its answer is the answer. This used to call the engine and return true no
+	// matter what it said, which is how a switch that never happened still reported success - the shape a
+	// converted game meets as speech that stops while every call says it worked.
+	if (!new_voice->engine->set_voice(new_voice->engine_voice_index)) return false;
 	current_voice_index = voice;
-	new_voice->engine->set_voice(new_voice->engine_voice_index);
 	if (old_voice) {
 		set_rate(nvgt_rate);
 		set_pitch(nvgt_pitch);
@@ -334,12 +337,21 @@ bool tts_voice::refresh() {
 		had_voice = true;
 	}
 	voices.clear();
-	for (auto &engine : engines) {
-		if (!engine->is_available()) continue;
+	// The built-in fallback engine is registered first, so it used to own voice 0. That contradicts this
+	// function's own intent further down ("avoid selecting the fallback engine at all costs"): a converted game
+	// that calls set_current_voice(0) to mean "the default voice" got the fallback instead of the system voice -
+	// the robotic voice on a machine that has one, and silence on a machine with no audio device, because the
+	// fallback renders to PCM and a device-less machine never plays it. Measured 31 December 2026: index 1 spoke
+	// and index 0 did not, and a brand new tts_voice was silenced by the same call. The fallback is still listed,
+	// so a machine with no other speech keeps a voice, but it comes last.
+	vector<tts_engine*> ordered;
+	for (auto &engine : engines) if (engine->is_available() && engine->get_engine_name() != "fallback") ordered.push_back(engine.get());
+	for (auto &engine : engines) if (engine->is_available() && engine->get_engine_name() == "fallback") ordered.push_back(engine.get());
+	for (tts_engine *engine : ordered) {
 		int voice_count = engine->get_voice_count();
 		for (int i = 0; i < voice_count; i++) {
 			std::string lang = engine->get_voice_language(i);
-			if (current_language.empty() || lang == current_language) voices.emplace_back(voice_info{engine.get(), i, engine->get_voice_name(i), lang});
+			if (current_language.empty() || lang == current_language) voices.emplace_back(voice_info{engine, i, engine->get_voice_name(i), lang});
 		}
 	}
 	if (had_voice && !voices.empty()) {

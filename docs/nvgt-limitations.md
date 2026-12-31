@@ -1,0 +1,82 @@
+# NVGT fork limitations
+
+This is the list that governs `blinddevs/nvgt`. It exists because the same list kept being carried around in
+task notes and conversations, and a list like that cannot be read by the run that needs it. Every entry is
+either **fixed**, **open**, or **open with a reason** - and an entry is only fixed when a green CI run on
+`main` says so, not when a branch is written.
+
+The rule this fork works to: **a green run means merged in the same session.** On 30 December three fixes were
+green and sitting unmerged, one of them since 23 December, so a proven fix was invisible to every player for a
+week. A branch with a green run that nobody merged is a failure, not progress.
+
+## Fixed
+
+### HTTPS certificate verification
+- **Fixed 30 December 2026**, `b4ec932f` on `main`.
+- Before this, every HTTPS call from an NVGT program accepted an impostor certificate. The badssl check in the
+  Windows job now refuses expired, self-signed, untrusted-root, revoked and wrong-host certificates, while
+  ordinary HTTPS still works and `ssl_verify_certificates=false` still turns verification off.
+- Proof: the Windows job's badssl step, which runs against the built engine rather than the source.
+
+### HMAC-SHA256 and PBKDF2
+- **Merged 31 December 2026**, `a6880bb0` (branch `fix/hmac-pbkdf2`, green since 30 December).
+- Adds `string_hmac_sha256` and `string_pbkdf2` to the security functions, backed by `src/hash.cpp`.
+
+### Linux debug build
+- **Merged 31 December 2026**, `2fc0f3b8` (branch `ci/linux-debug-build`).
+- A hand-run Linux build with debug symbols, for the runs where a backtrace is the point.
+
+### Community include packs
+- **Merged 31 December 2026**, `6e08622e` (branch `includes/packs`).
+- Seventeen include files with provenance, deduplicated, so a converted project that expects
+  `text_input.nvgt`, `translator.nvgt`, `speedstop.nvgt` or `script_detect.nvgt` finds them.
+
+### Static plugin list read from a tracked file
+- **Merged 31 December 2026**, `2b494296` (branch `build/static-plugin-list`).
+- `SConstruct` now reads the static plugin list from a tracked file as well as the gitignored one, so a fresh
+  clone builds the same plugin set as a working tree.
+
+### Windows legacy sound build
+- **Merged 31 December 2026**, `d729f8c6` (branch `fix/windows-legacy-sound`).
+- The Windows counterpart of `linux-legacy-sound.yml`, so the legacy sound configuration is built and tested
+  on both platforms rather than one.
+
+## Fixed, with the proof still to come
+
+### The six bgt_compat symbols four ported games stop on
+- **Added 31 December 2026**, branch `fix/bgt-compat-eight`.
+- Measured from the ports' own compile errors: `get_DIRECTORY_DESKTOP` and `get_DIRECTORY_DESKTOP_VIRTUAL`
+  (active-soundscape-engine), `number_to_hex_string` (active-soundscape-engine), `get_MOUSE_X` and
+  `get_MOUSE_Y` (minefield), and `refresh_voice_list` as a method on the `tts_voice` object (sengokujidai).
+- **Six added, not eight.** `list_sound_devices` and `open_sound_device` (bluesky) were already in
+  `bgt_compat.nvgt`, so those two errors came from a build older than the include, not from a missing symbol.
+- Desktop paths answer with the empty constants the include already had, and mouse position answers 0: NVGT has
+  no portable desktop location and no window-space mouse position, and a guessed value is worse than one a
+  game can test for.
+- Proof outstanding: the four games compiling against this build with empty error lists. Until that lands this
+  is added, not fixed.
+
+## Open
+
+### `set_current_voice(0)` silenced a voice: voice 0 was the built-in fallback
+- **Fixed 31 December 2026**, branch `fix/tts-voice-zero`.
+- Reported from a converted game: one `tts_voice`, `speak` is heard, `set_current_voice(0)` returns true, and
+  every `speak()` afterwards returns true and is never heard. `set_current_voice` is registered as an alias of
+  `tts_voice::set_voice`.
+- The decisive measurement, made on a machine with no audio device: index 1 spoke, index 0 did not, and a brand
+  new `tts_voice` that set index 0 was silent too, with `get_voice_count()` reporting 2. A queued sound that
+  never drains would have failed index 1 the same way, so playback was never the cause.
+- Cause: `tts_voice::refresh()` appended each engine's voices in registration order, and the built-in fallback
+  engine is registered before the platform engine, so **voice 0 was the fallback**. The fallback renders to PCM
+  through the sound system, and a machine with no audio device never plays it: silence. On a machine with
+  speech of its own the same call gave the robotic voice instead of the system one. `refresh()` already avoided
+  selecting the fallback at construction, in its own words "at all costs", so a voice list that put it first
+  contradicted the rest of the function.
+- Fix: the fallback's voices come last in the list, so voice 0 is a real system voice wherever one exists and
+  the fallback stays as the last resort for a machine with no other speech. `set_voice` also now returns what
+  the engine answered instead of returning true regardless, so a switch the engine refuses says so.
+- Guarded by `test/case/tts_set_current_voice.nvgt`: with more than one voice, voice 0 must not be the
+  fallback, and switching to index 0 must leave a voice that still speaks.
+- Ruled out on the way, and worth keeping in the record because it is an attractive hypothesis: the deviceless
+  CI runner. The box that reproduced this has no audio device either - no `/dev/snd`, ALSA is a null sink - so
+  the runner was not the difference. Index 1 versus index 0 was.
