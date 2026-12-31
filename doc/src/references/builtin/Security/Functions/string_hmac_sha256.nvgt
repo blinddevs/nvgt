@@ -1,0 +1,23 @@
+/**
+	Computes an HMAC-SHA256, the keyed hash used to prove a message came from someone who knows a shared secret.
+	string string_hmac_sha256(const string&in key, const string&in data, bool binary = false)
+	## Arguments:
+		* const string&in key: The shared secret. Any bytes, including ones that are not text.
+		* const string&in data: The message to authenticate.
+		* bool binary: Return the raw 32 bytes instead of their hexadecimal text.
+	## Returns:
+		string: The 64 character hexadecimal digest, the 32 raw bytes when binary is true, or an empty string on failure.
+	## Remarks:
+		A plain hash such as string_hash_sha256() answers "has this data changed". It cannot answer "did this come from someone who knows the secret", because anybody can compute a plain hash of anything. An HMAC mixes the secret into the hash, so only a holder of the key can produce a matching value, which is what a server checks when it verifies a signed request, a webhook, or a session token.
+		The value is not a password hash and should not be used as one: it is fast on purpose, and fast is what an attacker wants when guessing passwords. Use password_hash() for passwords.
+		Compare a received HMAC against a computed one with string_equals() over the whole string rather than stopping at the first difference, because an attacker can learn the expected value one character at a time from a comparison that returns early. This build's string comparison does not promise constant time, so a login that authenticates with an HMAC should compare the full length in script, or accept the small leak that timing gives.
+		This is the same construction HOTP() already uses internally with SHA-1; here the hash is SHA-256 and the key and message are chosen by the script.
+*/
+
+// Example:
+void main() {
+	// The published test vector from RFC 4231, case 2.
+	string mac = string_hmac_sha256("Jefe", "what do ya want for nothing?");
+	alert("hmac", mac);
+	// Expected: 5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843
+}
