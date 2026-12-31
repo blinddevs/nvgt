@@ -342,18 +342,21 @@ bool tts_voice::refresh() {
 	// that calls set_current_voice(0) to mean "the default voice" got the fallback instead of the system voice -
 	// the robotic voice on a machine that has one, and silence on a machine with no audio device, because the
 	// fallback renders to PCM and a device-less machine never plays it. Measured 31 December 2026: index 1 spoke
-	// and index 0 did not, and a brand new tts_voice was silenced by the same call. The fallback is still listed,
-	// so a machine with no other speech keeps a voice, but it comes last.
-	vector<tts_engine*> ordered;
-	for (auto &engine : engines) if (engine->is_available() && engine->get_engine_name() != "fallback") ordered.push_back(engine.get());
-	for (auto &engine : engines) if (engine->is_available() && engine->get_engine_name() == "fallback") ordered.push_back(engine.get());
-	for (tts_engine *engine : ordered) {
+	// and index 0 did not, and a brand new tts_voice was silenced by the same call.
+	auto add_engine_voices = [this](tts_engine *engine) {
 		int voice_count = engine->get_voice_count();
 		for (int i = 0; i < voice_count; i++) {
 			std::string lang = engine->get_voice_language(i);
 			if (current_language.empty() || lang == current_language) voices.emplace_back(voice_info{engine, i, engine->get_voice_name(i), lang});
 		}
-	}
+	};
+	for (auto &engine : engines) if (engine->is_available() && engine->get_engine_name() != "fallback") add_engine_voices(engine.get());
+	// The fallback is listed only when it is all there is. Listing it beside real voices is what put it at index
+	// 0 and made set_current_voice(0) mean "the fallback"; listing it last still leaves it selectable, and a
+	// voice index is something games save to a config file, so a saved 1 that used to mean the real voice would
+	// now mean the fallback - which is silent on a machine with no audio device. A list of real voices only has
+	// no such trap: an index past the end is refused and the voice stays where it was.
+	if (voices.empty()) for (auto &engine : engines) if (engine->is_available() && engine->get_engine_name() == "fallback") add_engine_voices(engine.get());
 	if (had_voice && !voices.empty()) {
 		for (size_t i = 0; i < voices.size(); i++) {
 			if (voices[i].engine != old_engine || voices[i].name != old_voice_name) continue;
@@ -476,8 +479,6 @@ void RegisterTTSVoice(asIScriptEngine *engine) {
 #endif
 	engine->RegisterObjectMethod("tts_voice", "bool speak_interrupt_wait(const string &in text)", asMETHOD(tts_voice, speak_interrupt_wait), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tts_voice", "bool refresh()", asMETHOD(tts_voice, refresh), asCALL_THISCALL);
-	// Alias of refresh() for legacy BGT code, which calls it on the voice as refresh_voice_list().
-	engine->RegisterObjectMethod("tts_voice", "void refresh_voice_list()", asMETHOD(tts_voice, refresh_voice_list), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tts_voice", "bool stop()", asMETHOD(tts_voice, stop), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tts_voice", "array<string>@ list_voices() const", asMETHOD(tts_voice, list_voices), asCALL_THISCALL);
 	// Alias the above as get_voice_names() for legacy BGT code.

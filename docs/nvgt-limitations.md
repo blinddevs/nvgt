@@ -86,3 +86,27 @@ week. A branch with a green run that nobody merged is a failure, not progress.
 - Ruled out on the way, and worth keeping in the record because it is an attractive hypothesis: the deviceless
   CI runner. The box that reproduced this has no audio device either - no `/dev/snd`, ALSA is a null sink - so
   the runner was not the difference. Index 1 versus index 0 was.
+- **Verified on 31 December 2026** against a build of `6f9b54ab` on the reproducing box: the repro that spoke
+  one line of three now speaks all three, and death-match's silence is gone with the game's original code
+  restored, so the engine fix is doing the work and the port-side workaround is redundant.
+- **Revised 31 December 2026, same day, after a regression probe:** the fallback is not listed beside real voices
+  at all. It appears only when no real voice matches - a machine with no speech of its own, or a language filter
+  that leaves nothing. Listing it last still left it selectable, and a voice index is something games save to a
+  config file, so a saved `1` that used to mean the real voice would have started meaning the fallback: silent on
+  a machine with no audio device, and the robotic voice on one with speakers. A list of real voices only has no
+  such trap - an index past the end is refused by `set_voice`, so the voice stays where it was instead of moving
+  to something nobody can hear.
+
+### Auto-speak-first in the BGT dynamic menu waits forever for speech to finish
+- **Open, unproven, 31 December 2026.** `bgt_dynamic_menu.nvgt` speaks its first item only once
+  `internal_tts.speaking == false` after the intro. For a PCM voice that flag clears when the sound ends, which
+  needs an audio device; for the speech dispatcher engine `is_speaking()` is hardcoded false, so the gate opens
+  at once.
+- Reported as possibly changed by the voice reordering above: a menu announced its title but not its first item
+  on a build of `8d6cb61a`, where the 15 December build announced both. The reordering cannot change which
+  engine is selected - `refresh()` searches the list for the non-fallback engine's current voice and finds it
+  whatever the order - so the likely cause is the rig having no audio device rather than the change. It is
+  recorded here rather than dismissed because a menu that does not speak its first item is a regression a blind
+  player meets immediately, and because a gate that waits without a bound is fragile on its own terms.
+- The probe that settles it, on both builds: `voice.voice`, `voice.voice_count`,
+  `voice.get_voice_name(voice.voice)` and `voice.speaking` printed as the menu opens.

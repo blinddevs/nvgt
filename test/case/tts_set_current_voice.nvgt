@@ -25,9 +25,11 @@ void test_tts_set_current_voice() {
 		outln("no tts voice on this machine, so there is no voice 0 to switch to");
 		return;
 	}
-	if (count > 1) assert(voice.get_voice_name(0) != "builtin fallback voice", "voice 0 is the built-in fallback voice, so set_current_voice(0) - which converted games use to mean the default voice - selects the fallback instead of a real one");
+	// The fallback is a last resort and must not be listed beside real voices: a voice index is something games
+	// save to a config file, so every index in the list has to mean a real voice. It may only appear alone.
+	if (count > 1) for (int i = 0; i < count; i++) assert(voice.get_voice_name(i) != "builtin fallback voice", "the built-in fallback voice is listed at index " + i + " beside " + count + " voices, so a saved voice index can point at it: silent where there is no audio device, robotic where there is");
 	assert(voice.set_current_voice(0), "set_current_voice(0) returned false on a voice that reports " + count + " voices; either index 0 is a valid voice or the call has to say it is not");
-	if (count > 1) assert(voice.get_voice_name(0) != "builtin fallback voice", "after set_current_voice(0) the selected voice is the built-in fallback, not a real voice");
+	assert(voice.get_voice_name(0) != "builtin fallback voice" or count == 1, "after set_current_voice(0) the selected voice is the built-in fallback, not a real voice");
 	bool said = voice.speak("testing four five six");
 	assert(said, "speak() returned false immediately after set_current_voice(0) on a voice that reports " + count + " voices");
 	string rendered = voice.speak_to_memory("testing one two three");
