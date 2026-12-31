@@ -157,6 +157,7 @@ public:
 	int get_current_voice();
 	bool get_speaking();
 	bool refresh();
+	void refresh_voice_list() { refresh(); } // BGT's name for refresh(), and a method rather than a global: sengokujidai calls voice.refresh_voice_list().
 	bool stop();
 	std::string get_engine_name();
 	int get_engine_count();

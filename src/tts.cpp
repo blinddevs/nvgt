@@ -464,6 +464,8 @@ void RegisterTTSVoice(asIScriptEngine *engine) {
 #endif
 	engine->RegisterObjectMethod("tts_voice", "bool speak_interrupt_wait(const string &in text)", asMETHOD(tts_voice, speak_interrupt_wait), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tts_voice", "bool refresh()", asMETHOD(tts_voice, refresh), asCALL_THISCALL);
+	// Alias of refresh() for legacy BGT code, which calls it on the voice as refresh_voice_list().
+	engine->RegisterObjectMethod("tts_voice", "void refresh_voice_list()", asMETHOD(tts_voice, refresh_voice_list), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tts_voice", "bool stop()", asMETHOD(tts_voice, stop), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tts_voice", "array<string>@ list_voices() const", asMETHOD(tts_voice, list_voices), asCALL_THISCALL);
 	// Alias the above as get_voice_names() for legacy BGT code.

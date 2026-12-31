@@ -150,11 +150,48 @@ double tangent(double x) {
 	return (tan(x));
 }
 
+// BGT's number_to_hex_string renders the whole part of a number in lower case hexadecimal with no prefix, so
+// 255 is "ff" and 4096 is "1000". Converted games use it to build keys and file names from counters, which is
+// why it cannot round or format: 255.7 must still be "ff".
+string number_to_hex_string(double value) {
+	int64 n = int64(value);
+	bool negative = n < 0;
+	uint64 u = negative? uint64(-n) : uint64(n);
+	if (u == 0) return "0";
+	string digits = "0123456789abcdef", out = "";
+	while (u > 0) {
+		out = digits.substr(int(u % 16), 1) + out;
+		u /= 16;
+	}
+	return negative? "-" + out : out;
+}
+
+// BGT reported where the mouse was inside the game window. NVGT has no window-space mouse position to report,
+// so these answer 0 rather than a number that would be wrong. Ports use them for hover and drag logic, which a
+// keyboard-driven game does not reach; a wrong value there would be worse than a still pointer.
+double get_MOUSE_X() {
+	return 0;
+}
+double get_MOUSE_Y() {
+	return 0;
+}
+
 // Most of these directory constants are functional.
 const string DIRECTORY_DESKTOP_VIRTUAL = "";
 const string DIRECTORY_DESKTOP = "";
 const string get_DIRECTORY_MY_DOCUMENTS() property {
 	return DIRECTORY_HOME + "Documents";
+}
+// The function spellings of the two desktop constants above. BGT hands these out as functions and converted
+// games call them that way - active-soundscape-engine builds a config path from get_DIRECTORY_DESKTOP() - so
+// the function has to exist even though the value is the same one the constant already holds. The value stays
+// empty on purpose: NVGT has no portable desktop location, and a guessed path would be wrong on every platform
+// but the one it was guessed for, which is worse than an empty string the game can test for.
+const string get_DIRECTORY_DESKTOP() property {
+	return DIRECTORY_DESKTOP;
+}
+const string get_DIRECTORY_DESKTOP_VIRTUAL() property {
+	return DIRECTORY_DESKTOP_VIRTUAL;
 }
 
 //screen reader legacy function
