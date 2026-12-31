@@ -183,15 +183,19 @@ const string get_DIRECTORY_MY_DOCUMENTS() property {
 	return DIRECTORY_HOME + "Documents";
 }
 // The function spellings of the two desktop constants above. BGT hands these out as functions and converted
-// games call them that way - active-soundscape-engine builds a config path from get_DIRECTORY_DESKTOP() - so
-// the function has to exist even though the value is the same one the constant already holds. The value stays
-// empty on purpose: NVGT has no portable desktop location, and a guessed path would be wrong on every platform
-// but the one it was guessed for, which is worse than an empty string the game can test for.
+// games call them that way, so the function has to exist even though the constant does.
+//
+// These answer DIRECTORY_HOME, not the empty constant. An empty answer was tried first and it breaks real
+// ports: bluesky stores the result in a global and builds its save paths from it, so an empty string roots
+// those paths at the filesystem, and desafio-musical writes a high-score file from it. DIRECTORY_HOME is what
+// "desktop" degrades to off Windows - it is the one directory that exists, is writable and belongs to the
+// player - and it is what one of the ports already does for itself. A game that only uses the answer to build
+// a save path is then correct everywhere, which is the point of the shim.
 const string get_DIRECTORY_DESKTOP() property {
-	return DIRECTORY_DESKTOP;
+	return DIRECTORY_HOME;
 }
 const string get_DIRECTORY_DESKTOP_VIRTUAL() property {
-	return DIRECTORY_DESKTOP_VIRTUAL;
+	return DIRECTORY_HOME;
 }
 
 //screen reader legacy function
