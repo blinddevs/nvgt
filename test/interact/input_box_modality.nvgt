@@ -1,0 +1,45 @@
+// What a prompt must and must not do to the rest of the program. Run this on a real Windows desktop, not in CI:
+// the two things it checks are about a window and about keyboard focus, and a headless runner puts the prompt on
+// a desktop the test cannot see.
+//
+// Check 1, the desktop: open a prompt, close it, and then press a key. Before 1 January 2027 the prompt disabled
+// the desktop window and never re-enabled it, so the game window took no input for the rest of the session. If
+// this program says "the window took no key" after a prompt, that defect is back.
+//
+// Check 2, keys that are not the prompt's: the second prompt asks you to press Return while the *main window* has
+// focus, not the prompt. The prompt must ignore it. If it closes and reports an answer, the message loop is taking
+// keys meant for another window again.
+#include "speech.nvgt"
+
+bool running = true;
+int step = 0;
+
+void main() {
+	show_window("input box modality test");
+	speak("Input box modality test. Press space to open a prompt.", true);
+	while (running) {
+		if (key_pressed(KEY_ESCAPE)) break;
+		if (key_pressed(KEY_SPACE)) {
+			if (step == 0) {
+				step = 1;
+				speak("Opening the first prompt. Type anything and press return.", true);
+				string answer = input_box("modality test", "type anything and press return");
+				speak("The prompt returned " + answer + ". Now press any letter key in this window.", true);
+				timer t;
+				bool heard = false;
+				while (t.elapsed < 8000 and !heard) {
+					for (int k = KEY_A; k <= KEY_Z; k++) if (key_pressed(k)) { heard = true; break; }
+					wait(20);
+				}
+				if (heard) speak("The window took the key, so it still has input. Press space for the second prompt.", true);
+				else speak("The window took no key after the prompt. That is the desktop defect: it disabled the desktop and never gave it back.", true);
+			} else if (step == 1) {
+				step = 2;
+				speak("Opening the second prompt. Do not type in it: press return while this window has focus instead.", true);
+				string answer = input_box("modality test two", "press return in the main window, not here");
+				speak("The second prompt returned " + answer + ". If it returned before you pressed return in the main window, it is taking keys that are not its own. Press escape to quit.", true);
+			}
+		}
+		wait(5);
+	}
+}
