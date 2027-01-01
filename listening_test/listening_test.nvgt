@@ -29,6 +29,12 @@
 #pragma compiled_basename NVGT 3D audio listening test
 
 const double PI = 3.14159265358979323846;
+// The walled room's wall runs down the middle of the room, at x = 0. A listener standing at x = 0 stands inside
+// the wall, where nothing can ever be occluded from it: the first selftest run reported occlusion 1 through
+// brick for exactly that reason. Every case puts the listener to one side of the wall, and the cases that need
+// an unobstructed circle or a long walk use the hall, which has no wall in it.
+const double WALLED_LISTENER_X = -2.5;
+const double OPEN_LISTENER_X = 0;
 audio_engine@ engine;
 sound_environment@ env;
 physics_world@ small_room;
@@ -76,6 +82,18 @@ void say(const string&in text) {
 	speak(text, true);
 }
 
+// The listener index is the first argument: engine.set_listener_position(index, x, y, z).
+void set_listener(double x, double y, double z) {
+	engine.set_listener_position(0, x, y, z);
+}
+
+// Puts the listener in the given room, to one side of its wall if it has one, and makes that room the one the
+// environment simulates.
+void enter_room(physics_world@ world, double listener_x) {
+	env.set_raycaster(world);
+	set_listener(listener_x, 0, 1.5);
+}
+
 void pump(int milliseconds) {
 	timer t;
 	while (t.elapsed < milliseconds) {
@@ -84,7 +102,7 @@ void pump(int milliseconds) {
 	}
 }
 
-// Puts the listener in the middle of the room, facing +y, and the source where the case wants it.
+// Puts the source where the case wants it.
 void place(double x, double y, double z) {
 	tone.stop();
 	tone.set_position_3d(x, y, z);
@@ -97,6 +115,7 @@ void stop_sound() {
 }
 
 void run_circling() {
+	enter_room(hall, OPEN_LISTENER_X);
 	place(3, 0, 1.5);
 	tone.play_looped();
 	for (int step = 0; step < 400 and running and current_case == 1; step++) {
@@ -107,31 +126,34 @@ void run_circling() {
 }
 
 void run_walking_away() {
+	enter_room(hall, OPEN_LISTENER_X);
 	place(1, 0, 1.5);
 	tone.play_looped();
-	for (int step = 0; step < 500 and running and current_case == 2; step++) {
-		tone.set_position_3d(1 + double(step) * 0.06, 0, 1.5);
+	// One metre out to twelve, the far wall of the hall, so the whole walk stays inside the room.
+	for (int step = 0; step < 480 and running and current_case == 2; step++) {
+		tone.set_position_3d(1 + double(step) * 0.023, 0, 1.5);
 		pump(25);
 	}
 }
 
 void run_behind_wall() {
-	env.set_raycaster(small_room);
+	enter_room(small_room, WALLED_LISTENER_X);
 	place(2.5, 0, 1.5);
 	tone.play_looped();
 	pump(4000);
 }
 
 void run_in_the_open() {
-	env.set_raycaster(small_room);
+	enter_room(small_room, WALLED_LISTENER_X);
 	place(-1, 2, 1.5);
 	tone.play_looped();
 	pump(4000);
 }
 
 void run_reverb() {
-	env.set_raycaster(use_hall ? hall : small_room);
-	burst.set_position_3d(1.5, 1.5, 1.5);
+	double listener_x = use_hall ? OPEN_LISTENER_X : WALLED_LISTENER_X;
+	enter_room(use_hall ? hall : small_room, listener_x);
+	burst.set_position_3d(listener_x + 1.5, 1.5, 1.5);
 	burst.play();
 	pump(3500);
 }
@@ -176,6 +198,49 @@ double selftest_render(int blocks) {
 	return energy;
 }
 
+// Reflections are simulated on the environment's worker thread, so a reverb time only appears once that thread
+// has completed a run. Without this the first selftest read 0 seconds for both rooms, because it read before
+// anything had been simulated.
+bool selftest_wait_for_reflections(uint count) {
+	timer t;
+	while (env.reflection_simulations < count and t.elapsed < 20000) {
+		engine.read(256);
+		env.update();
+		wait(1);
+	}
+	return env.reflection_simulations >= count;
+}
+
+// A source only reports what was simulated for it after the direct simulation has run, and that only happens once
+// the scene it is simulated against has been built. Waiting for it is what makes a measurement below mean
+// something rather than read the default it starts with.
+bool selftest_wait_for_simulation(sound_environment_source@ src, int blocks) {
+	for (int i = 0; i < blocks; i++) {
+		if (@src == null) return false;
+		if (src.simulated) return true;
+		engine.read(256);
+		env.update();
+		wait(1);
+	}
+	return @src != null and src.simulated;
+}
+
+// Plays the tone in the given room from the given place and returns the reverb time of the middle band once the
+// reflections for that room have been simulated.
+double selftest_room_reverb(physics_world@ world, double listener_x, double source_x, double source_y, bool&out simulated_reflections) {
+	enter_room(world, listener_x);
+	place(source_x, source_y, 1.5);
+	tone.play_looped();
+	selftest_render(20);
+	simulated_reflections = selftest_wait_for_reflections(env.reflection_simulations + 2);
+	selftest_render(2);
+	double mid = 0;
+	sound_environment_source@ src = env.get_source(tone);
+	if (@src != null) mid = src.reverb_time_mid;
+	tone.stop();
+	return mid;
+}
+
 int selftest() {
 	selftest_log.open("selftest.txt", "wb");
 	@engine = audio_engine(AUDIO_ENGINE_NO_DEVICE, 44100, 2);
@@ -186,52 +251,52 @@ int selftest() {
 	@burst = env.new_sound();
 	tone.load_pcm(make_tone(1, 1000, 0.3), 44100, 1);
 	burst.load_pcm(make_burst(0.5), 44100, 1);
-	engine.set_listener_position(0, 0, 0, 1.5);
-	env.set_raycaster(small_room);
 	int failures = 0;
 
-	// Behind the wall, then in the open: the environment has to tell them apart.
+	// Behind the wall, then in the open: the environment has to tell them apart. The listener stands to one side
+	// of the wall, where a person listening would stand.
+	enter_room(small_room, WALLED_LISTENER_X);
 	tone.set_position_3d(2.5, 0, 1.5);
 	tone.play_looped();
-	selftest_render(20);
 	sound_environment_source@ src = env.get_source(tone);
-	selftest_line("behind the wall: occlusion " + src.occlusion + ", transmission " + src.transmission_mid);
-	if (src.occlusion > 0.01) { selftest_line("FAIL a source behind the wall was not occluded"); failures++; }
-	tone.stop();
-	tone.set_position_3d(-1, 2, 1.5);
-	tone.play_looped();
+	selftest_wait_for_simulation(src, 2000);
 	selftest_render(20);
-	@src = env.get_source(tone);
-	selftest_line("in the open: occlusion " + src.occlusion);
-	if (src.occlusion < 0.99) { selftest_line("FAIL a source in the open was occluded"); failures++; }
-	tone.stop();
+	if (@src == null) {
+		selftest_line("FAIL the tone was not attached to the environment");
+		failures++;
+	} else {
+		if (!src.simulated) { selftest_line("FAIL the source was never simulated, so its position never reached the environment"); failures++; }
+		selftest_line("behind the wall: occlusion " + src.occlusion + ", transmission " + src.transmission_mid);
+		if (src.occlusion > 0.01) { selftest_line("FAIL a source behind the wall was not occluded"); failures++; }
+		tone.stop();
+		tone.set_position_3d(-1, 2, 1.5);
+		tone.play_looped();
+		selftest_render(20);
+		@src = env.get_source(tone);
+		selftest_line("in the open: occlusion " + src.occlusion);
+		if (src.occlusion < 0.99) { selftest_line("FAIL a source in the open was occluded"); failures++; }
+		tone.stop();
+	}
 
-	// The two rooms have to sound like different rooms.
-	env.set_raycaster(small_room);
-	tone.set_position_3d(2, 2, 1.5);
-	tone.play_looped();
-	selftest_render(20);
-	@src = env.get_source(tone);
-	double small_mid = src.reverb_time_mid;
-	env.set_raycaster(hall);
-	tone.set_position_3d(6, 6, 1.5);
-	selftest_render(20);
-	@src = env.get_source(tone);
-	double hall_mid = src.reverb_time_mid;
+	// The two rooms have to sound like different rooms, which is the reverb time each reports.
+	bool small_reflections = false, hall_reflections = false;
+	double small_mid = selftest_room_reverb(small_room, WALLED_LISTENER_X, -1, 2, small_reflections);
+	double hall_mid = selftest_room_reverb(hall, OPEN_LISTENER_X, 2, 2, hall_reflections);
 	selftest_line("reverb: small room " + small_mid + " seconds, hall " + hall_mid);
+	if (!small_reflections) { selftest_line("FAIL the small room's reflections never finished simulating"); failures++; }
+	if (!hall_reflections) { selftest_line("FAIL the hall's reflections never finished simulating"); failures++; }
 	if (hall_mid <= small_mid) { selftest_line("FAIL the hall does not reverberate longer than the small room"); failures++; }
-	tone.stop();
 
 	// Distance has to make it quieter, measured in what the engine renders rather than in the volume property,
-	// which is the setting rather than the result.
-	env.set_raycaster(small_room);
+	// which is the setting rather than the result. Measured in the hall, where no wall is in the way.
+	enter_room(hall, OPEN_LISTENER_X);
 	tone.set_position_3d(1, 0, 1.5);
 	tone.play_looped();
 	double near_energy = selftest_render(20);
-	tone.set_position_3d(30, 0, 1.5);
+	tone.set_position_3d(12, 0, 1.5);
 	selftest_render(5);
 	double far_energy = selftest_render(20);
-	selftest_line("distance: rendered energy " + near_energy + " at one metre, " + far_energy + " at thirty");
+	selftest_line("distance: rendered energy " + near_energy + " at one metre, " + far_energy + " at twelve");
 	if (far_energy >= near_energy / 2) { selftest_line("FAIL a far source was not quieter"); failures++; }
 	tone.stop();
 
@@ -252,8 +317,7 @@ void main() {
 	@burst = env.new_sound();
 	tone.load_pcm(make_tone(2, 1000, 0.3), 44100, 1);
 	burst.load_pcm(make_burst(0.5), 44100, 1);
-	engine.set_listener_position(0, 0, 0, 1.5);
-	env.set_raycaster(small_room);
+	enter_room(small_room, WALLED_LISTENER_X);
 	tone.looping = true;
 
 	instructions();
