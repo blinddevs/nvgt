@@ -6,17 +6,24 @@
 // returned and how long it took, and nothing else. A run with nobody at the keyboard leaves the process waiting
 // if the call blocks, which is what the CI step measures.
 //
-// Run it by hand on a desktop to see the same two lines in input_box_blocking.txt beside the script's working
-// directory: "returned after N ms with [whatever was typed]".
+// The log path comes in as the first argument, after the runner's --, so the file lands where the caller looks
+// for it rather than wherever the process happened to be working. The first line is written before the call and
+// is the proof that the script reached it at all: without that line, a process still running says nothing.
+//
+// Run it by hand on a desktop to see the same two lines: "returned after N ms with [whatever was typed]".
 void main() {
+	string path = ARGS.length() > 1 ? ARGS[1] : "input_box_blocking.txt";
 	file log;
-	log.open("input_box_blocking.txt", "wb");
+	if (!log.open(path, "wb")) {
+		println("could not open " + path);
+		return;
+	}
 	log.write("before: calling input_box\r\n");
 	log.close();
 	timer t;
 	string answer = input_box("blocking test", "type something and press return");
 	int64 took = t.elapsed;
-	log.open("input_box_blocking.txt", "ab");
+	log.open(path, "ab");
 	log.write("returned after " + took + " ms with [" + answer + "]\r\n");
 	log.close();
 }
