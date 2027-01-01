@@ -15,6 +15,9 @@ on:
   push:
     paths:
       - "test/quick/input_box_blocking.nvgt"
+      - "dep/InputBox.cpp"
+      - "dep/InputBox.h"
+      - "src/UI.cpp"
       - ".github/workflows/input-box-blocking.yml"
 
 concurrency:
