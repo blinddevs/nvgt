@@ -68,6 +68,23 @@ jobs:
         [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
         [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool PostThreadMessage(uint idThread, uint Msg, IntPtr wParam, IntPtr lParam);
+        public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int max);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder text, int max);
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+        public static System.Collections.Generic.List<string> List(uint onlyPid) {
+          var found = new System.Collections.Generic.List<string>();
+          EnumWindows((h, l) => {
+            uint pid; GetWindowThreadProcessId(h, out pid);
+            if (onlyPid != 0 && pid != onlyPid) return true;
+            var t = new System.Text.StringBuilder(256); GetWindowText(h, t, 256);
+            var c = new System.Text.StringBuilder(256); GetClassName(h, c, 256);
+            found.Add(h.ToString() + " class=[" + c + "] title=[" + t + "] enabled=" + IsWindowEnabled(h));
+            return true;
+          }, IntPtr.Zero);
+          return found;
+        }
         '@
         $WM_KEYDOWN = 0x0100
         $VK_RETURN = 0x0D
@@ -89,9 +106,14 @@ jobs:
           if (-not [Win32.User32]::IsWindowEnabled([Win32.User32]::GetDesktopWindow())) { throw "the prompt disabled the desktop window, which disables every window on it including the game" }
           Write-Output "ok: the desktop window is still enabled while the prompt is open"
           # 2. The dialog has to exist, or nothing below means anything.
-          $dialog = [Win32.User32]::FindWindow($null, "blocking test")
-          if ($dialog -eq [IntPtr]::Zero) { throw "no window titled 'blocking test' was found, so the prompt never appeared" }
-          Write-Output "ok: the prompt window exists"
+          $dialog = [Win32.User32]::FindWindow("NVGTTextbox", $null)
+          if ($dialog -eq [IntPtr]::Zero) { $dialog = [Win32.User32]::FindWindow($null, "blocking test") }
+          if ($dialog -eq [IntPtr]::Zero) {
+            Write-Output "windows belonging to the script process, for the record:"
+            [Win32.User32]::List([uint32]$p.Id) | ForEach-Object { Write-Output "  $_" }
+            throw "the prompt window was not found by class or by title, so nothing below can be measured"
+          }
+          Write-Output "ok: the prompt window exists ($dialog)"
           # 3. A Return that belongs to another window must not submit the prompt. A thread message has no window,
           #    which is the same shape as a key from the game window, and it used to submit the box.
           [void][Win32.User32]::PostThreadMessage($p.Threads[0].Id, $WM_KEYDOWN, [IntPtr]$VK_RETURN, [IntPtr]::Zero)
