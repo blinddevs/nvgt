@@ -160,6 +160,32 @@ jobs:
         if ($LASTEXITCODE -ne 0) { throw "the test suite exited with $LASTEXITCODE" }
         if (-not ($out -match "tests passed successfully")) { throw "the test runner did not report a passing run" }
 
+    # Steam Audio is linked into the engine itself now (build/static_plugins), so 3D audio has to work with no
+    # DLL beside the exe. This runner has no audio device, so the proof is measurement rather than listening: the
+    # phonon HRTF panner renders into an engine with no device and the left and right ear energies are read back,
+    # and the environment case does the same for occlusion through a brick wall. The DLL is moved aside first, so
+    # whatever passes here came out of the engine.
+    - name: check 3D audio in the built engine
+      shell: pwsh
+      run: |
+        $dll = "release/nvgt_phonon.dll"
+        if (Test-Path $dll) {
+          Move-Item $dll "$dll.hidden"
+          Write-Output "moved nvgt_phonon.dll aside: the 3D audio below has to come out of the engine itself"
+        } else {
+          Write-Output "no nvgt_phonon.dll in release, so the plugin is in the engine already"
+        }
+        $out = & ./release/nvgt.exe test/tests.nvgt -- -v -tphonon_hrtf_spatialization -tphonon_binaural_node -tsound_environment_direct 2>&1
+        $out | ForEach-Object { Write-Output $_ }
+        if ($LASTEXITCODE -ne 0) { throw "the 3D audio cases exited with $LASTEXITCODE" }
+        # -cmatch, not -match: PowerShell's -match is case-insensitive and the summary line says "0 failed",
+        # which made the first run of this step fail on a passing suite. The runner prints a failure as "FAILED!".
+        if ($out -cmatch "FAILED!") { throw "a 3D audio case failed" }
+        if ($out -match "\(script\)") { throw "a 3D audio case skipped itself, so nothing was proved" }
+        if (-not ($out -match "phonon hrtf:") -or -not ($out -match "binaural node:") -or -not ($out -match "sound environment:")) { throw "the cases did not report their measurements" }
+        if (-not ($out -match "3 passed") -or -not ($out -match "0 failed")) { throw "expected the three 3D audio cases to pass with no failures" }
+        if (Test-Path "$dll.hidden") { Move-Item "$dll.hidden" $dll }
+
     - name: upload build
       uses: actions/upload-artifact@v7
       with:

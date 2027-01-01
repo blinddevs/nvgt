@@ -99,6 +99,16 @@ if  ARGUMENTS.get("no_plugins", "0") == "0":
 					if not l or l.startswith("#") or l in static_plugins: continue
 					static_plugins.append(l)
 		except FileNotFoundError: pass
+	# The legacy sound configuration links legacy_sound, which owns the sound model and already provides
+	# sound_environment along with sound and mixer. Steam Audio defines the same sound_environment symbols, so
+	# linking both fails with multiply defined symbols (LNK2005 on Windows, measured 1 January 2027). A legacy
+	# build keeps the legacy spatializer, which is what that configuration is for, so the exclusion lives here
+	# rather than in the tracked list, where it would stop the plugin being linked in every other build.
+	if ARGUMENTS.get("legacy_sound", "0") == "1":
+		for name in ("nvgt_phonon", "phonon"):
+			if name in static_plugins:
+				static_plugins.remove(name)
+				print("legacy_sound=1: not linking " + name + " statically, the legacy sound plugin already provides sound_environment")
 	if env["NVGT_TARGET"] == "android":
 		plugin_env.Append(CXXFLAGS = ["-fPIC"])
 		plugin_env["SHLIBPREFIX"] = ""
