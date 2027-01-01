@@ -1,0 +1,22 @@
+// Does input_box() wait for input, or does it return at once?
+//
+// The bug hunt lane found every port that reaches a text field returning an empty string the instant the box
+// opens, on the old engine as well as the new one, with typed text landing nowhere. That is either the engine's
+// dialog or their rig, and this script is the cheapest way to tell: it calls input_box once, writes what it
+// returned and how long it took, and nothing else. A run with nobody at the keyboard leaves the process waiting
+// if the call blocks, which is what the CI step measures.
+//
+// Run it by hand on a desktop to see the same two lines in input_box_blocking.txt beside the script's working
+// directory: "returned after N ms with [whatever was typed]".
+void main() {
+	file log;
+	log.open("input_box_blocking.txt", "wb");
+	log.write("before: calling input_box\r\n");
+	log.close();
+	timer t;
+	string answer = input_box("blocking test", "type something and press return");
+	int64 took = t.elapsed;
+	log.open("input_box_blocking.txt", "ab");
+	log.write("returned after " + took + " ms with [" + answer + "]\r\n");
+	log.close();
+}
