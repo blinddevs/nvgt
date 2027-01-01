@@ -23,7 +23,7 @@ class number_speaker {
 	string prepend;
 	string append;
 	#if plugin_legacy_sound
-	pack@ pack = null;
+	pack_file@ pack = null;
 	#endif
 	#if_not plugin_legacy_sound
 	pack_file@ pack = null;

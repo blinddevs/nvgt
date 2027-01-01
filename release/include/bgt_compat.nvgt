@@ -301,9 +301,9 @@ string get_sound_storage() {
 	return sound_storage;
 }
 
-pack@open_pack(const string&in filename) {
+pack_file@open_pack(const string&in filename) {
 	if (filename.is_empty()) return null;
-	pack p;
+	pack_file p;
 	if (p.open(filename, PACK_OPEN_MODE_READ)) return p;
 	else return null;
 }
@@ -313,7 +313,7 @@ bool set_sound_storage(const string&in filename, bool reset = false) {
 		@sound_default_pack = null;
 		sound_storage = "";
 	}
-	pack@p = open_pack(filename);
+	pack_file@p = open_pack(filename);
 	if (@p == null) return false;
 	@sound_default_pack = p;
 	sound_storage = filename;
