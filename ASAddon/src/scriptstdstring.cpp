@@ -886,6 +886,13 @@ void RegisterStdString_Native(asIScriptEngine *engine)
 #if AS_USE_ACCESSORS != 1
 	r = engine->RegisterObjectMethod("string", "uint length() const", asFUNCTION(StringLength), asCALL_CDECL_OBJLAST); assert( r >= 0 );
 #endif
+	// BGT's string had get_size as well as length, and converted BGT games call it: one port's bytecode has
+	// CALLSYS 333 string::get_size four times, each result compared against 0, and it stopped at "No matching
+	// symbol 'get_size'" against this engine while the same call on file compiled. It is the same value as
+	// length, so it is registered as one rather than as a second implementation that could drift.
+	// Measured over the whole ports corpus by compiling every entry point: this is the only string method the
+	// corpus calls that the engine does not have, so there is no family to add beside it.
+	r = engine->RegisterObjectMethod("string", "uint get_size() const", asFUNCTION(StringLength), asCALL_CDECL_OBJLAST); assert( r >= 0 );
 	r = engine->RegisterObjectMethod("string", "void resize(uint length)", asFUNCTION(StringResize), asCALL_CDECL_OBJLAST); assert( r >= 0 );
 	r = engine->RegisterObjectMethod("string", "void reserve(uint length)", asFUNCTION(StringReserve), asCALL_CDECL_OBJLAST); assert( r >= 0 );
 #if AS_USE_STLNAMES != 1 && AS_USE_ACCESSORS == 1
