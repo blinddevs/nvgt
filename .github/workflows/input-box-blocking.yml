@@ -1,0 +1,79 @@
+name: input box blocking
+
+# Answers one question on Windows with the built engine and nothing else: does input_box() wait for input?
+#
+# The bug hunt lane reported every port that reaches a text field returning an empty string the instant the box
+# opens, on the old engine as well as the new one. If that is the engine, it is a defect far bigger than the
+# caption work, and it would explain why no port in the corpus was ever heard to say an input box caption. If
+# input_box blocks here, the rig is the thing to look at instead.
+#
+# The measurement is crude on purpose: the script writes a line before and a line after the call, and the step
+# gives the process twenty seconds. Still running after twenty seconds means it is waiting for a keyboard that
+# nobody is at; exited means it came back on its own, and the file says what it returned and how long it took.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "test/quick/input_box_blocking.nvgt"
+      - ".github/workflows/input-box-blocking.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  blocking:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+    - name: checkout
+      uses: actions/checkout@v5
+      with:
+        submodules: true
+    - name: set up cmake
+      uses: jwlawson/actions-setup-cmake@v2
+      with:
+        cmake-version: '4.0.1'
+    - name: install build tools
+      run: pip install scons
+    - name: restore dependencies
+      id: deps_cache
+      uses: actions/cache/restore@v4
+      with:
+        path: windev
+        key: windev-${{ hashFiles('vcpkg/ports/**', 'vcpkg/triplets/**', 'vcpkg/*.json', '.git/modules/vcpkg/bin/HEAD') }}
+    - name: build dependencies from the repository's ports
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg_archives
+      run: python3 vcpkg/build_dependencies.py --archive
+    - name: save dependencies
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: windev
+        key: ${{ steps.deps_cache.outputs.cache-primary-key }}
+    - name: generate build config
+      run: python build/nvgt_config_gen.py
+    - name: build the engine
+      run: scons -s no_upx=1
+    - name: does input_box wait for input
+      timeout-minutes: 5
+      shell: pwsh
+      run: |
+        $dir = Join-Path (Resolve-Path .) "input-box-run"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $script = (Resolve-Path "test/quick/input_box_blocking.nvgt").Path
+        $exe = (Resolve-Path "release/nvgt.exe").Path
+        Write-Output "running $script with nobody at the keyboard"
+        $p = Start-Process -FilePath $exe -ArgumentList "`"$script`"" -WorkingDirectory $dir -PassThru
+        $exited = $p.WaitForExit(20000)
+        $log = Join-Path $dir "input_box_blocking.txt"
+        if (Test-Path $log) { Get-Content $log | ForEach-Object { Write-Output $_ } } else { Write-Output "the script wrote no input_box_blocking.txt" }
+        if (-not $exited) {
+          Stop-Process -Id $p.Id -Force
+          Write-Output "PASS: input_box was still waiting for input after twenty seconds, so it blocks"
+        } else {
+          throw "input_box returned without anyone typing: the log above says what it returned and after how long"
+        }
