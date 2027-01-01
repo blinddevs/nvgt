@@ -149,26 +149,40 @@ static void register_builtin_engines() {
 // A speech start is stamped by the output path itself. The moment speech *stops* is stamped by
 // tts_sample_speech(), which the frame loop calls: no output path reports when it finishes, and a game that waits
 // for its own speech to end before calling input_box would otherwise look idle by the time the field appears.
-static std::atomic<uint64_t> g_speech_last_ms(0);
+static std::atomic<uint64_t> g_speech_last_ms(0); // Last speech start, or last time speech was seen to stop.
 static std::atomic<uint64_t> g_speech_sampled_ms(0);
+static std::atomic<bool> g_screen_reader_was_speaking(false);
+static std::atomic<bool> g_voices_were_speaking(false);
 static std::mutex g_voices_mutex;
 static std::unordered_set<tts_voice*> g_live_voices; // Live tts_voice objects, so that one of them speaking is visible from outside it.
-void tts_note_speech() { g_speech_last_ms.store(ticks()); }
-bool tts_speech_active() {
-	if (screen_reader_is_speaking()) return true;
+static bool tts_voices_active() {
 	std::lock_guard<std::mutex> lock(g_voices_mutex);
 	for (tts_voice* voice : g_live_voices) if (voice->get_speaking()) return true;
 	return false;
 }
+void tts_note_speech() { g_speech_last_ms.store(ticks()); }
+bool tts_speech_active() { return screen_reader_is_speaking() || tts_voices_active(); }
 void tts_sample_speech() {
 	uint64_t now = ticks();
 	uint64_t sampled = g_speech_sampled_ms.load();
-	if (now - sampled < 50) return; // Once a frame is enough, and this asks the screen reader, which is a call out of process.
+	// Once a frame is enough, and this asks the screen reader, which is a call out of process. That query is new in
+	// the frame loop and it is the only new cost this change puts there, so if a game ever shows frame trouble the
+	// first thing to suspect is this line and the interval below it.
+	if (now - sampled < 50) return;
 	g_speech_sampled_ms.store(now);
-	if (tts_speech_active()) g_speech_last_ms.store(now);
+	// The two sources are tracked apart on purpose. A queued sound on a machine with no audio device never drains, so
+	// a tts_voice can report itself speaking for the rest of the process; if that were allowed to hold this record
+	// open it would silence every caption after it, which is the defect this whole change is fixing. The screen
+	// reader reports its own state truthfully, so its end is always seen.
+	if (screen_reader_is_speaking()) g_screen_reader_was_speaking.store(true);
+	else if (g_screen_reader_was_speaking.exchange(false)) g_speech_last_ms.store(now);
+	if (tts_voices_active()) g_voices_were_speaking.store(true);
+	else if (g_voices_were_speaking.exchange(false)) g_speech_last_ms.store(now);
 }
 bool tts_speech_was_recent(unsigned int window_ms) {
-	if (tts_speech_active()) return true;
+	// The screen reader is asked directly rather than through the sampled record: it answers about itself, it does
+	// not get stuck, and while it is speaking the caption would interrupt the words the player is already hearing.
+	if (screen_reader_is_speaking()) return true;
 	uint64_t last = g_speech_last_ms.load();
 	return last != 0 && ticks() - last < window_ms;
 }
