@@ -152,11 +152,13 @@ bool screen_reader_is_speaking() {
 	return prism_backend_is_speaking(g_screen_reader, &speaking) == PRISM_OK && speaking;
 }
 bool screen_reader_output(const std::string& text, bool interrupt) {
+	tts_note_speech(); // Recorded on the attempt, which is what input_box() reads to avoid saying a caption twice.
 	Poco::FastMutex::ScopedLock lock(g_screen_reader_mutex);
 	PrismBackend* backend = get_screen_reader();
 	return backend && screen_reader_succeeded(prism_backend_output(backend, text.c_str(), interrupt));
 }
 bool screen_reader_speak(const std::string& text, bool interrupt) {
+	tts_note_speech();
 	Poco::FastMutex::ScopedLock lock(g_screen_reader_mutex);
 	PrismBackend* backend = get_screen_reader();
 	return backend && screen_reader_succeeded(prism_backend_speak(backend, text.c_str(), interrupt));
