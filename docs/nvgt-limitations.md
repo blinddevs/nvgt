@@ -55,10 +55,17 @@ week. A branch with a green run that nobody merged is a failure, not progress.
   Android dialogs are native and their screen readers already read them, so nothing is added there.
 - The rule against saying it twice, which is the part that had to be got right: many games speak their own
   prompt and then call `input_box()`, so the caption is spoken only when nothing was spoken in the last second
-  and nothing is speaking now. The engine keeps that record itself, written by every speech path and sampled
-  once a frame so that the end of a long announcement counts as recent too. `input_box_speech(title, caption)`
-  returns the text it spoke, or an empty string when it stayed quiet, so both halves are assertable without a
-  person typing into a dialog.
+  and the screen reader is not speaking now. The engine keeps that record itself, written by every speech path
+  and sampled once a frame so that the end of a long announcement counts as recent too. `input_box_speech(title,
+  caption)` returns the text it spoke, or an empty string when it stayed quiet, so both halves are assertable
+  without a person typing into a dialog.
+- The first version of that rule read the `tts_voice` speaking state as well as the screen reader's, and the
+  Windows CI run failed it: the caption stayed quiet for good after an earlier test had spoken. That is the shape
+  of the open entry below - a queued sound on a machine with no audio device never drains, so a voice reports
+  itself speaking for the rest of the process. The two sources are now tracked apart and the decision asks the
+  screen reader directly, which answers about itself and does not get stuck, so a stuck voice can no longer
+  silence a caption. Inferred from that run rather than proved on a rig, and worth the same probe the entry below
+  asks for.
 - Guarded by `test/case/input_box_speech.nvgt`: spoken when speech is idle, quiet right after something was
   spoken, spoken again once the moment has passed, a title that repeats the caption said once, and an empty
   title or caption handled.
@@ -137,3 +144,8 @@ week. A branch with a green run that nobody merged is a failure, not progress.
   player meets immediately, and because a gate that waits without a bound is fragile on its own terms.
 - The probe that settles it, on both builds: `voice.voice`, `voice.voice_count`,
   `voice.get_voice_name(voice.voice)` and `voice.speaking` printed as the menu opens.
+- **Further evidence, 1 January 2027 (inferred):** while adding the input box caption, a first version that read
+  the `tts_voice` speaking state went permanently quiet on the device-less Windows runner after an earlier test
+  had spoken - the same stuck state this entry describes, seen from the other side. The caption code was changed
+  so that a stuck voice cannot hold it quiet, which is a workaround in one caller and not a fix to
+  `get_speaking()` itself.
