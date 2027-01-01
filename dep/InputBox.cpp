@@ -136,8 +136,14 @@ LRESULT CALLBACK InputBoxWndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM 
 				DeleteObject(m_hFont);
 				m_hFont = NULL;
 			}
-			//EnableWindow(m_hWndParent, TRUE);
-			//SetForegroundWindow(m_hWndParent);
+			// Give the parent window its input back. This was commented out, and because the call path passes no
+			// parent and the code below substitutes the desktop window for one, a single prompt left the desktop
+			// disabled for the rest of the session: the game window never took another key. A prompt that closes
+			// must leave the machine as it found it.
+			if (m_hWndParent && m_hWndParent != GetDesktopWindow()) {
+				EnableWindow(m_hWndParent, TRUE);
+				SetForegroundWindow(m_hWndParent);
+			}
 			break;
 		case WM_COMMAND:
 			switch (HIWORD(wParam)) {
@@ -213,18 +219,39 @@ HWND InputBoxCreateWindow(const std::wstring& szCaption, const std::wstring& szP
 		SendMessage(m_hWndEdit, EM_SETSEL, 0, 0);
 	}
 	SetFocus(m_hWndEdit);
-	EnableWindow(m_hWndParent, FALSE);
+	// Only a real parent is disabled, never the desktop. The desktop is substituted above when the caller passes
+	// no parent, which is what input_box() does, and disabling it disables every window on it - the game included.
+	if (m_hWndParent && m_hWndParent != GetDesktopWindow()) EnableWindow(m_hWndParent, FALSE);
 	ShowWindow(m_hWndInputBox, SW_SHOW);
 	UpdateWindow(m_hWndInputBox);
 	return m_hWndInputBox;
 }
+// Reads keys until the dialog is answered, and returns _T("\xff") for anything that is not an answer, which
+// input_box() turns into "canceled" rather than an empty answer. Decided deliberately, because the three ways out
+// that are not a Return all used to return an empty string, indistinguishable from a player pressing Return on an
+// empty field: the window going away, a WM_QUIT in the thread's queue, and GetMessage failing. A quit is posted
+// back so the application still sees it.
 std::wstring InputBoxMessageLoop() {
 	std::wstring result = _T("");
 	MSG msg;
 	while (true) {
-		if (!IsWindow(m_hWndInputBox)) break;
-		if (!GetMessage(&msg, NULL, 0, 0)) break;
-		if (msg.message == WM_KEYDOWN) {
+		if (!IsWindow(m_hWndInputBox)) {
+			result = _T("\xff");
+			break;
+		}
+		int got = (int)GetMessage(&msg, NULL, 0, 0);
+		if (got == 0) {
+			PostQuitMessage((int)msg.wParam);
+			result = _T("\xff");
+			break;
+		}
+		if (got == -1) {
+			result = _T("\xff");
+			break;
+		}
+		// Only keys addressed to this dialog or one of its controls. This used to test every key in the thread's
+		// queue, so a Return pressed in the game window submitted a prompt that was open somewhere else.
+		if (msg.message == WM_KEYDOWN && (msg.hwnd == m_hWndInputBox || IsChild(m_hWndInputBox, msg.hwnd))) {
 			if (msg.wParam == VK_TAB) {
 				HWND hWndFocused = GetFocus();
 				BOOL prev = GetAsyncKeyState(VK_SHIFT);
