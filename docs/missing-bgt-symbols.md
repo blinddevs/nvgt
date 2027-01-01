@@ -6,10 +6,11 @@ to be run, and calling each discovery a surprise.
 
 ## How it was measured
 
-- Engine: `main` at `a8a37544`, the Linux build from the `linux build` job, artifact `18408736280`, binary
-  built 2027-01-01 15:10 UTC. It reports itself as `0.90.0-dev`.
-- Corpus: `blinddevs/ported-games`, the tree the port lane runs, entry points taken from its `ENTRY-POINTS.txt`.
-- Command, for each of the 275 entries:
+- Engine: `main` at `140f0e17`, the Linux build from the `linux build` job of run `53162026550`, artifact
+  `18411241306`. It reports itself as `0.90.0-dev`, built 2027-01-01 15:57 UTC.
+- Corpus: `blinddevs/ported-games`, the tree the port lane runs, entry points taken from its `ENTRY-POINTS.txt`,
+  339 entries.
+- Command, for each of the 339 entries:
 
   ```
   cd <folder> && <engine>/nvgt -c <entry from ENTRY-POINTS.txt>
@@ -20,33 +21,58 @@ to be run, and calling each discovery a surprise.
 Nothing was changed to measure. This is a compile-time inventory: it says which names the compiler cannot
 resolve, not which ports then run correctly once they compile.
 
-## The inventory
+The first sweep of this file was measured on `a8a37544` against 275 entries. This one is measured after the
+first two fixes landed and after the corpus grew, so the counts are not comparable to that first table; the
+names are.
 
-| Port | Name | Times | What it looks like |
+## Result
+
+329 of the 339 entries resolve every name. Ten ports still stop at a name.
+
+| Port | Name | Times | What it is |
 | --- | --- | --- | --- |
-| beatstar-pro-1-3 | `get_size` | 3 | BGT's `string::get_size`, called on a string and compared against 0. **Fixed** on `fix/string-get-size`: the engine answers it as the same value `length` gives. |
-| age-of-slaughter | `fight_port_sound` | 3 | A BGT sound-pool call. Same shape of question as `delete_fx` below: a pool method the engine's `legacy_sound_pool` does not carry under that name. |
-| beggar-your-neighbor | `tmp2` | 2 | Not a BGT name at all as far as the compiler can see - a symbol the port itself should have declared. Probably a converter gap rather than an engine one; needs one port's source read before anything is added to the engine for it. |
-| escape-the-dark-legion | `position_sound_custom_1d` | 2 | A BGT sound-pool call, the 1D variant of positioning a custom sound. |
-| escape-the-dark-legion | `get_sound_storage` | 1 | The engine defines `get_sound_storage` inside `#if plugin_legacy_sound` / `#if_not plugin_legacy_sound`, so it exists - the port is probably calling it in a form that does not match, or the include that provides it is not on that port's path. Worth reading the call site before changing anything. |
-| firefight | `reset_all_forced_keys` | 1 | A BGT key-state function. The engine has no such name; whether it should is a design question, since BGT's forced-key state is not an engine concept NVGT kept. |
-| pontes-backgammon | `delete_fx` | 3 | A BGT sound-pool method for removing an effect. |
-| sengokujidai | `refresh_voice_list` | 1 | `tts_voice::refresh_voice_list` was added to the compat layer on 31 December 2026 as a method, because that port calls it as one. It still does not match, so the call site needs reading: it may be calling it on something that is not a `tts_voice`, or with different arguments. |
-| pontes-duel | `get_active` | 1 | Called with no arguments on something - `pack`, a sound, or a mixer. `pack_file` has `get_active`; the question is what the port calls it on. |
+| age-of-slaughter | `fight_port_sound` | 9 | Not a BGT name. It is the port lane's own rename of a `sound_pool` member, declared in two classes at `includes/classes.nvgt:364` and `:528`; the class that uses it at `includes/fight.nvgt:16` and `includes/classes.nvgt:61` does not declare it. Port-side: the rename reached two classes and not the third. |
+| beggar-your-neighbor | `tmp2` | 2 | Not a BGT name. An undeclared local: `tmp2 = h;` at `byn.nvgt:32` with no declaration. Converter gap. |
+| escape-the-dark-legion | `get_sound_storage` | 4 | The port carries its own `bgt_compat.nvgt`, which defines this at `:241` and `:289`, and the engine's copy defines it the same way. Nothing includes it: this port's entry point is `includes/sound_pool.nvgt`, an include rather than a main unit, because the main unit was never recovered. Recovery gap. |
+| escape-the-dark-legion | `position_sound_custom_1d` | 3 | The port defines it itself at `includes/sound_positioning.nvgt:10`, and that file is not included by anything. Same recovery gap. |
+| escape-the-dark-legion | `position_sound_custom_2d` | 1 | Same: defined at `includes/sound_positioning.nvgt:46`, not included. |
+| firefight | `reset_all_forced_keys` | 1 | A BGT name, and 221 ports carry it in their own shims as an empty function, because NVGT has no forced-key state to clear. firefight's `port_shims.nvgt` is still the placeholder with no shims in it. One line in the port. |
+| pontes-backgammon | `add_fx` | 3 | Save-file obfuscation helpers, not screen effects. The bodies are missing from the recovered source and no sample save file exists to read the algorithm from, as `KNOWN-FAILURES.txt` records. Blocked on data, not on the engine. |
+| pontes-backgammon | `delete_fx` | 5 | Same family as `add_fx`. |
+| pontes-backgammon | `get_MOUSE_Z` | 1 | A real engine gap: NVGT has no mouse position API at all, so `get_MOUSE_X`, `get_MOUSE_Y` and `get_MOUSE_Z` cannot resolve. |
+| pontes-duel | `get_active` | 1 | Called on a `tts_voice` - the same object's `get_speaking()` at line 727 resolves. The engine registers `get_active` on the legacy `sound` and `pack` classes, not on `tts_voice`. The only engine-side name in this batch that is cheap to settle, and it needs BGT's meaning of `active` on a voice before it is written. |
+| temporal | `tmp11`, `tmp16`, `tmp17`, `tmp22`, `tmp26`, `tmp3`, `tmp4`, `tmp5`, `tmp6` | 8, 3, 2, 2, 1, 4, 2, 2, 2 | Undeclared locals, the same converter gap as `tmp2`. New to this sweep: the corpus grew. |
+| triastra | `local_29`, `local_30` | 8, 8 | Undeclared locals, same family. |
 
-Eight ports, nine names. One of them is already fixed on a branch, and two more (`get_sound_storage`,
-`refresh_voice_list`) are names the engine or the compat layer already defines in some form, so they are likely
-call-site mismatches rather than missing API.
+Ten ports, twenty-one distinct names, in three families: undeclared locals (`tmp2` and the
+`temporal`/`triastra` set), port-side definitions that are present but not reachable (`get_sound_storage`,
+`position_sound_custom_1d`, `position_sound_custom_2d`, `reset_all_forced_keys`), and game-local symbols that
+were never BGT API (`fight_port_sound`, `add_fx`, `delete_fx`). Two names are the engine's: `get_MOUSE_Z` and
+`tts_voice::get_active`.
+
+## Fixed, and how it was proven
+
+| Name | Commit | Proof |
+| --- | --- | --- |
+| `string::get_size` | `f164b64c` | `beatstar-pro-1-3` compiles past it on the fixed build and now stops at `tone_synth::freq_ms(string, const double)`. Case `test/case/string_get_size.nvgt`; suite 175 of 200 passed, 0 failed. |
+| `tts_voice::refresh_voice_list` | `140f0e17` | `sengokujidai` compiles past it and now stops at `Identifier 'goto' is not a data type` and one `uint64[]` to `uint[]` conversion. Case `test/case/tts_refresh_voice_list.nvgt`; suite 175 of 200 passed, 0 failed. |
+
+The two ports those fixes unblocked now stop on something else, which is what a working fix looks like: the
+name that was missing is gone from the compiler's output and the next real gap is showing.
+
+`beatstar-pro-1-3`'s next stop is open. Its `soundtrack` class builds a string of comma-separated frequencies
+(`"1, 3, 5, ... 111"`) and passes it to `synth.freq_ms(freqs, 180.0)`. The engine's `freq_ms` takes
+`(double freq, int ms)`, and its `note_ms` takes a string. So either the port's recovered code picked the wrong
+method or BGT's `freq_ms` took a list; that needs the call site read before anything is added.
 
 ## Order to work them
 
-1. `get_size` - done on `fix/string-get-size`, the only string method in the list.
-2. `refresh_voice_list` - the compat layer already owns `tts_voice`, so a mismatch there is most likely our own
-   change not fitting, and it is the cheapest to settle.
-3. The sound and key names as one group - `fight_port_sound`, `position_sound_custom_1d`, `delete_fx`,
-   `get_active`, `reset_all_forced_keys` - because they are one question asked five ways: how much of BGT's sound
-   pool and key state the engine should carry under BGT's names.
-4. `tmp2` last, and probably not in the engine at all: it is not a BGT name.
+1. The undeclared locals (`tmp2`, `temporal`, `triastra`) as one converter fix, since they are one bug.
+2. The port-side definitions that are not reachable: `escape-the-dark-legion`'s recovery and `firefight`'s empty
+   shim. Neither is engine work.
+3. `tts_voice::get_active`, once BGT's meaning of `active` is established.
+4. The mouse position API (`get_MOUSE_X`, `get_MOUSE_Y`, `get_MOUSE_Z`), the one real engine gap left here.
+5. `add_fx` and `delete_fx` stay blocked until a save file exists to read the algorithm from.
 
 ## Keeping this current
 
