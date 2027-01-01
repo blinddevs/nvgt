@@ -1,0 +1,26 @@
+// dynamic_menu_enter_on_open.nvgt - played by a person, not run by CI.
+//
+// The engine has no key injection: nothing in a script can press a key, and dynamic_menu::run_extended
+// blocks until one arrives. So the proof that enter works on a menu that has just opened is a keyboard,
+// which is also the thing a player actually does.
+//
+// How to play it: launch it, and press enter as your very first key, with no arrow before it. A dialog
+// before the menu says the same thing in case you look away.
+//
+// Before 1 January 2027 this returned nothing: run() opens the menu at position 0, and enter was gated on
+// menu_position != 0, so the key the game's own text advertises did nothing until an arrow had been pressed.
+// Enter on 0 now chooses the first item. Position 0 and what is announced on open are unchanged.
+#include "bgt_dynamic_menu.nvgt"
+void main() {
+	show_window("dynamic menu enter on open");
+	dynamic_menu test;
+	test.add_item_tts("first item");
+	test.add_item_tts("second item");
+	test.add_item_tts("third item");
+	alert("dynamic menu enter on open", "Press enter now to start the menu, then press enter as your very first key inside it, with no arrow before it.");
+	int result = test.run("", false);
+	if (result == 1)
+		alert("pass", "enter on the opening position returned the first item");
+	else
+		alert("fail", "enter on the opening position returned " + result + " instead of 1");
+}

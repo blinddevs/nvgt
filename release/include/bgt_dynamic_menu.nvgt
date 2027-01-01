@@ -247,10 +247,15 @@ class dynamic_menu {
 					act = true;
 			}
 			if (act) {
-				if (menu_position != 0) {
-					running = false;
-					return menu_position;
-				}
+				// The menu opens at position 0, which means nothing is selected yet, and the games on this
+				// class tell the player to press enter to choose the item. Until 1 January 2027 this did
+				// nothing at all, so a player who launched a game, heard the welcome and pressed enter got
+				// no response until they had touched an arrow key. Enter on 0 now chooses the first item;
+				// the start position and what the menu announces when it opens are both unchanged.
+				if (menu_position == 0)
+					menu_position = 1;
+				running = false;
+				return menu_position;
 			}
 			act = false;
 			if (allow_escape == true) {
