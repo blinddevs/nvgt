@@ -134,6 +134,7 @@ class tts_voice {
 	static ma_result job_proc(ma_job *pJob);
 public:
 	tts_voice(const std::string &engine_list = "");
+	~tts_voice();
 	void AddRef();
 	void Release();
 	bool speak(const std::string &text, bool interrupt = false);
@@ -178,5 +179,12 @@ bool screen_reader_output(const std::string& text, bool interrupt);
 bool screen_reader_speak(const std::string& text, bool interrupt);
 bool screen_reader_braille(const std::string& text);
 bool screen_reader_silence();
+
+// Speech activity, shared by every output path. A caller uses it to tell whether speech is playing now or has just
+// finished, which is how input_box() avoids speaking a caption the game has already spoken.
+void tts_note_speech(); // A speech output path was used.
+bool tts_speech_active(); // Speech is playing now.
+void tts_sample_speech(); // Called once a frame; keeps the time speech last stopped fresh.
+bool tts_speech_was_recent(unsigned int window_ms);
 
 void RegisterTTSVoice(asIScriptEngine *engine);
