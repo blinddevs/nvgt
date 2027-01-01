@@ -163,6 +163,19 @@ void selftest_line(const string&in text) {
 	selftest_log.write(text + "\r\n");
 }
 
+// Runs the engine for a number of blocks and returns the energy of what it rendered. An engine with no device
+// only advances when it is read, so this is what makes the environment simulate at all - the interactive program
+// has a device doing that work for it.
+double selftest_render(int blocks) {
+	double energy = 0;
+	for (int b = 0; b < blocks; b++) {
+		float[]@ frames = engine.read(256);
+		for (uint i = 0; i < frames.length(); i++) energy += frames[i] * frames[i];
+		env.update();
+	}
+	return energy;
+}
+
 int selftest() {
 	selftest_log.open("selftest.txt", "wb");
 	@engine = audio_engine(AUDIO_ENGINE_NO_DEVICE, 44100, 2);
@@ -177,26 +190,17 @@ int selftest() {
 	env.set_raycaster(small_room);
 	int failures = 0;
 
-	// The tone has to load and play. The circling loop's movement is the same set_position_3d call the distance
-	// check below exercises, so it is not asserted separately: NVGT's vector is a value type and reading a
-	// position back as a handle does not compile, and a check that only re-reads my own arithmetic would not be
-	// worth the type gymnastics.
-	tone.set_position_3d(3, 0, 1.5);
-	tone.play_looped();
-	pump(300);
-	tone.stop();
-
 	// Behind the wall, then in the open: the environment has to tell them apart.
 	tone.set_position_3d(2.5, 0, 1.5);
 	tone.play_looped();
-	pump(600);
+	selftest_render(20);
 	sound_environment_source@ src = env.get_source(tone);
 	selftest_line("behind the wall: occlusion " + src.occlusion + ", transmission " + src.transmission_mid);
 	if (src.occlusion > 0.01) { selftest_line("FAIL a source behind the wall was not occluded"); failures++; }
 	tone.stop();
 	tone.set_position_3d(-1, 2, 1.5);
 	tone.play_looped();
-	pump(600);
+	selftest_render(20);
 	@src = env.get_source(tone);
 	selftest_line("in the open: occlusion " + src.occlusion);
 	if (src.occlusion < 0.99) { selftest_line("FAIL a source in the open was occluded"); failures++; }
@@ -206,28 +210,29 @@ int selftest() {
 	env.set_raycaster(small_room);
 	tone.set_position_3d(2, 2, 1.5);
 	tone.play_looped();
-	pump(800);
+	selftest_render(20);
 	@src = env.get_source(tone);
 	double small_mid = src.reverb_time_mid;
 	env.set_raycaster(hall);
 	tone.set_position_3d(6, 6, 1.5);
-	pump(800);
+	selftest_render(20);
 	@src = env.get_source(tone);
 	double hall_mid = src.reverb_time_mid;
 	selftest_line("reverb: small room " + small_mid + " seconds, hall " + hall_mid);
 	if (hall_mid <= small_mid) { selftest_line("FAIL the hall does not reverberate longer than the small room"); failures++; }
 	tone.stop();
 
-	// Distance has to make it quieter.
+	// Distance has to make it quieter, measured in what the engine renders rather than in the volume property,
+	// which is the setting rather than the result.
+	env.set_raycaster(small_room);
 	tone.set_position_3d(1, 0, 1.5);
 	tone.play_looped();
-	pump(300);
-	double near = tone.volume;
+	double near_energy = selftest_render(20);
 	tone.set_position_3d(30, 0, 1.5);
-	pump(300);
-	double far = tone.volume;
-	selftest_line("distance: volume " + near + " at one metre, " + far + " at thirty");
-	if (far >= near) { selftest_line("FAIL a far source was not quieter"); failures++; }
+	selftest_render(5);
+	double far_energy = selftest_render(20);
+	selftest_line("distance: rendered energy " + near_energy + " at one metre, " + far_energy + " at thirty");
+	if (far_energy >= near_energy / 2) { selftest_line("FAIL a far source was not quieter"); failures++; }
 	tone.stop();
 
 	selftest_line(failures == 0 ? "selftest passed" : (failures + " selftest check(s) failed"));
