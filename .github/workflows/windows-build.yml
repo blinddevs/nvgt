@@ -178,7 +178,9 @@ jobs:
         $out = & ./release/nvgt.exe test/tests.nvgt -- -v -tphonon_hrtf_spatialization -tphonon_binaural_node -tsound_environment_direct 2>&1
         $out | ForEach-Object { Write-Output $_ }
         if ($LASTEXITCODE -ne 0) { throw "the 3D audio cases exited with $LASTEXITCODE" }
-        if ($out -match "FAILED") { throw "a 3D audio case failed" }
+        # -cmatch, not -match: PowerShell's -match is case-insensitive and the summary line says "0 failed",
+        # which made the first run of this step fail on a passing suite. The runner prints a failure as "FAILED!".
+        if ($out -cmatch "FAILED!") { throw "a 3D audio case failed" }
         if ($out -match "\(script\)") { throw "a 3D audio case skipped itself, so nothing was proved" }
         if (-not ($out -match "phonon hrtf:") -or -not ($out -match "binaural node:") -or -not ($out -match "sound environment:")) { throw "the cases did not report their measurements" }
         if (-not ($out -match "3 passed") -or -not ($out -match "0 failed")) { throw "expected the three 3D audio cases to pass with no failures" }
