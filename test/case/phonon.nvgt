@@ -44,6 +44,7 @@ void test_phonon_binaural_node() {
 	double[]@ left = phonon_test_render(e, 20);
 	assert(right[0] + right[1] > 1, "the binaural node should pass sound through, energy " + right[0] + ", " + right[1]);
 	assert(right[1] > right[0] * 2 and left[0] > left[1] * 2, "a sound to the right should be louder in the right ear and one to the left in the left ear, got " + right[0] + ", " + right[1] + " and " + left[0] + ", " + left[1]);
+	outln("binaural node: source to the right gave left ear " + right[0] + ", right ear " + right[1] + "; source to the left gave left ear " + left[0] + ", right ear " + left[1]);
 }
 void test_phonon_hrtf_spatialization() {
 	audio_engine e(AUDIO_ENGINE_NO_DEVICE, 44100, 2);
@@ -64,4 +65,5 @@ void test_phonon_hrtf_spatialization() {
 	double[]@ far = phonon_test_render(e, 20);
 	assert(near[0] + near[1] > 1 and near[1] > near[0] * 2, "a sound to the right should be louder in the right ear, got " + near[0] + ", " + near[1]);
 	assert(far[0] + far[1] < (near[0] + near[1]) / 2, "the attenuator should make a farther sound quieter, energy " + (near[0] + near[1]) + " near and " + (far[0] + far[1]) + " far");
+	outln("phonon hrtf: source 3 units to the right gave left ear " + near[0] + ", right ear " + near[1] + "; 30 units away gave left ear " + far[0] + ", right ear " + far[1]);
 }

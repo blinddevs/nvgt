@@ -67,9 +67,11 @@ void test_sound_environment_direct() {
 	assert(src.simulated, "the source should have been simulated");
 	assert(src.occlusion < 0.01, "a source behind a wall should be occluded, occlusion " + src.occlusion);
 	assert(abs(src.transmission_low - 0.015) < 0.001 and abs(src.transmission_mid - 0.015) < 0.001 and abs(src.transmission_high - 0.015) < 0.001, "the source should be heard through one brick wall, which transmits 0.015 in every band, got " + src.transmission_low + ", " + src.transmission_mid + ", " + src.transmission_high);
+	outln("sound environment: behind a brick wall occlusion " + src.occlusion + ", transmission " + src.transmission_low + "/" + src.transmission_mid + "/" + src.transmission_high);
 	m.set_position_3d(-1, 2, 1.5); // In the same half of the room as the listener.
 	sound_environment_test_pump(e, env, 20);
 	assert(src.occlusion > 0.99, "a source in plain view should not be occluded, occlusion " + src.occlusion);
+	outln("sound environment: in plain view occlusion " + src.occlusion);
 	env.set_raycaster(null);
 	m.set_position_3d(2.5, 0, 1.5);
 	timer t; // The scene is replaced once the reflection simulation in progress, if any, has finished.

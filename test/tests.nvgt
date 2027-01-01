@@ -202,7 +202,12 @@ void run_test(script_function@ func, const string&in filename) {
 	// Check for skip variable
 	any@ v_skip = nvgt_game.get_global(nvgt_game.get_global_index_by_decl("bool %0_skip".format(func_name)));
 	bool b_skip = false;
-	if (@v_skip != null and v_skip.retrieve(b_skip) and b_skip) {
+	// Naming a case with -t is a deliberate request for that case, so a capability skip does not drop it. The
+	// phonon and sound_environment cases bring their own AUDIO_ENGINE_NO_DEVICE engine and need no output
+	// device, which makes them the only way a runner can measure 3D audio at all - and a runner has no device
+	// to offer them. A case that does need a device fails loudly here, which is the right answer to an explicit
+	// request. A plain run of the suite still skips them exactly as before.
+	if (@v_skip != null and v_skip.retrieve(b_skip) and b_skip and enabled_tests.empty()) {
 		if (verbose) outln("Skipping %0::%1 (script)".format(filename, func_name));
 		if (!device_error_detail.empty()) tests_skipped_device_error++;
 		else tests_skipped++;
