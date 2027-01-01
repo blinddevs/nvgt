@@ -1,7 +1,7 @@
 name: 3D audio listening test
 
 # Builds the engine, compiles listening_test/listening_test.nvgt into one Windows exe with that engine, checks
-# the exe against itself with --selftest, and uploads the zip. The point of the exe is a person judging by ear
+# the exe against itself with --selftest, drives the interactive path with --drive, and uploads the zip. The point of the exe is a person judging by ear
 # what the numbers in the windows build job can only measure: whether the HRTF sounds natural and whether the
 # reverb sounds like a room. Steam Audio is linked into the engine, so the exe needs nothing beside it.
 on:
@@ -85,6 +85,22 @@ jobs:
         if (Test-Path $log) { Get-Content $log | ForEach-Object { Write-Output $_ } } else { throw "the selftest wrote no selftest.txt" }
         if ($p.ExitCode -ne 0) { throw "the listening test's selftest exited with $($p.ExitCode)" }
         if (-not ((Get-Content $log -Raw) -match "selftest passed")) { throw "the listening test's selftest did not pass" }
+        Remove-Item $log
+    - name: start it and drive every case
+      timeout-minutes: 10
+      shell: pwsh
+      run: |
+        $exe = Get-ChildItem -Path out -Filter "*.exe" | Select-Object -First 1
+        Write-Output "running $($exe.Name) --drive"
+        # The interactive path itself, with a device engine and nobody at the keyboard. --selftest takes the other
+        # branch of main() and never touches the window, the keys or the case functions, so without this the only
+        # thing proven about the part a listener actually uses is that it compiled.
+        $p = Start-Process -FilePath $exe.FullName -ArgumentList "--drive" -WorkingDirectory (Resolve-Path out) -PassThru
+        if (-not $p.WaitForExit(240000)) { Stop-Process -Id $p.Id -Force; throw "the drive did not finish in four minutes" }
+        $log = Join-Path (Resolve-Path out) "drive.txt"
+        if (Test-Path $log) { Get-Content $log | ForEach-Object { Write-Output $_ } } else { throw "the drive wrote no drive.txt, so the program never got as far as starting" }
+        if ($p.ExitCode -ne 0) { throw "the drive exited with $($p.ExitCode)" }
+        if (-not ((Get-Content $log -Raw) -match "drive passed")) { throw "the drive did not reach the end" }
         Remove-Item $log
     - name: package
       shell: pwsh
