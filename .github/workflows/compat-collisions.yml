@@ -1,0 +1,37 @@
+name: compat collisions
+
+# Fails when an engine include defines a name that a converted port's shim also defines. A port carrying
+# that shim then stops compiling with "A function with the same name and parameters already exists", and
+# nothing else in this repository would notice: the engine never compiles a converted port.
+#
+# This has broken the ports twice in two days - number_to_hex_string on 31 December 2026, and
+# list_sound_devices and open_sound_device on 1 January 2027, which stopped twelve ports compiling at once.
+#
+# The name list it checks against, build/bgt_shim_names.txt, is generated from a checkout of the ports tree
+# and committed here, because that tree is far too large to fetch on every push. The consequence, stated
+# plainly: a name the converter starts emitting tomorrow is not in the list until somebody regenerates it,
+# so this catches the engine adding a name the ports already use, which is the direction that has actually
+# happened. A new shim name is caught by the converter lane's own fixture compile, not by this.
+on:
+  push:
+    paths:
+      - "release/include/**"
+      - "build/bgt_shim_names.txt"
+      - "build/bgt_shim_collisions_accepted.txt"
+      - "build/check_bgt_shim_collisions.py"
+      - ".github/workflows/compat-collisions.yml"
+  pull_request:
+    paths:
+      - "release/include/**"
+      - "build/bgt_shim*"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - name: checkout
+      uses: actions/checkout@v5
+    - name: check the engine includes against the names the port shims define
+      run: python3 build/check_bgt_shim_collisions.py
