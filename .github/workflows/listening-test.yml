@@ -1,0 +1,120 @@
+name: 3D audio listening test
+
+# Builds the engine, compiles listening_test/listening_test.nvgt into one Windows exe with that engine, checks
+# the exe against itself with --selftest, and uploads the zip. The point of the exe is a person judging by ear
+# what the numbers in the windows build job can only measure: whether the HRTF sounds natural and whether the
+# reverb sounds like a room. Steam Audio is linked into the engine, so the exe needs nothing beside it.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "listening_test/**"
+      - ".github/workflows/listening-test.yml"
+      - "build/static_plugins"
+      - "plugin/phonon/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  listening_test:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+    - name: checkout
+      uses: actions/checkout@v5
+      with:
+        submodules: true
+    - name: set up cmake
+      uses: jwlawson/actions-setup-cmake@v2
+      with:
+        cmake-version: '4.0.1'
+    - name: install build tools
+      run: pip install scons
+    - name: restore dependencies
+      id: deps_cache
+      uses: actions/cache/restore@v4
+      with:
+        path: windev
+        key: windev-${{ hashFiles('vcpkg/ports/**', 'vcpkg/triplets/**', 'vcpkg/*.json', '.git/modules/vcpkg/bin/HEAD') }}
+    - name: build dependencies from the repository's ports
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/vcpkg_archives
+      run: python3 vcpkg/build_dependencies.py --archive
+    - name: save dependencies
+      if: ${{ steps.deps_cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v4
+      with:
+        path: windev
+        key: ${{ steps.deps_cache.outputs.cache-primary-key }}
+    - name: generate build config
+      run: python build/nvgt_config_gen.py
+    - name: build the engine
+      run: scons -s no_upx=1
+    - name: compile the listening test into one exe
+      shell: pwsh
+      run: |
+        & ./release/nvgt.exe -c listening_test/listening_test.nvgt
+        if ($LASTEXITCODE -ne 0) { throw "compiling the listening test exited with $LASTEXITCODE" }
+        # -c writes a release package next to the project, named from the compiled_basename pragma. Measured
+        # 1 January 2027: "Success!: Release build succeeded in 741ms, saved to ...\NVGT 3 D audio listening
+        # test.zip", so the product is a zip and the exe is inside it.
+        $product = Get-ChildItem -Path . -Filter "*.zip" |
+          Where-Object { $_.Name -like "*listening*" -or $_.Name -like "*3 D*" -or $_.Name -like "*3D*" } |
+          Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if (!$product) { throw "the compiler produced no release package" }
+        Write-Output "compiled package: $($product.FullName) ($($product.Length) bytes)"
+        New-Item -ItemType Directory -Force -Path out | Out-Null
+        Expand-Archive -Path $product.FullName -DestinationPath out -Force
+        # Nothing may sit beside the exe: Steam Audio is in the engine, so a single file is the whole product.
+        Get-ChildItem out | Select-Object Name, Length | Format-Table
+        if (!(Get-ChildItem -Path out -Filter "*.exe")) { throw "the package contains no exe" }
+
+    - name: check the exe against itself
+      shell: pwsh
+      run: |
+        $exe = Get-ChildItem -Path out -Filter "*.exe" | Select-Object -First 1
+        Write-Output "running $($exe.Name) --selftest"
+        # A compiled NVGT product has no console, so & gives no exit code and no stdout. Start-Process with
+        # -Wait -PassThru gives the exit code, and the program writes what it measured to selftest.txt beside it.
+        $p = Start-Process -FilePath $exe.FullName -ArgumentList "--selftest" -WorkingDirectory (Resolve-Path out) -Wait -PassThru
+        $log = Join-Path (Resolve-Path out) "selftest.txt"
+        if (Test-Path $log) { Get-Content $log | ForEach-Object { Write-Output $_ } } else { throw "the selftest wrote no selftest.txt" }
+        if ($p.ExitCode -ne 0) { throw "the listening test's selftest exited with $($p.ExitCode)" }
+        if (-not ((Get-Content $log -Raw) -match "selftest passed")) { throw "the listening test's selftest did not pass" }
+        Remove-Item $log
+    - name: package
+      shell: pwsh
+      run: |
+        @'
+        NVGT 3D audio listening test
+        ============================
+
+        Double click the exe. It speaks everything it does; there is nothing to see.
+
+        Keys
+          1       a source circling you, three metres away
+          2       a source walking away from you
+          3       a source behind a brick wall, in the small room
+          4       the same source in the open, in the same small room
+          5       a short burst in the current room, for the reverb
+          R       switch the room between a small room and a hall
+          H       say the keys again
+          Space   stop the sound
+          Escape or Q   quit
+
+        What to judge: whether the circling and the walk away sound like a source moving around you rather than
+        a volume knob, and whether the burst sounds like a small room and then like a hall.
+        '@ | Set-Content -Encoding utf8 out/KEYS.txt
+        Compress-Archive -Path out/* -DestinationPath "nvgt-3d-listening-test-windows.zip" -Force
+        Get-Item "nvgt-3d-listening-test-windows.zip" | Select-Object Name, Length | Format-Table
+    - name: upload the zip
+      uses: actions/upload-artifact@v7
+      with:
+        name: nvgt-3d-listening-test-windows
+        path: nvgt-3d-listening-test-windows.zip
+        retention-days: 14
+        if-no-files-found: error
