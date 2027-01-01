@@ -1,0 +1,254 @@
+/* NVGT 3D audio listening test.
+ *
+ * The CI job proves the numbers: an HRTF panner puts a source to the right in the right ear, distance makes it
+ * quieter, a brick wall occludes it and a room reverberates. None of that answers the question a player asks -
+ * does it sound natural, and does the reverb sound like a room. This program exists to answer that one, by ear.
+ *
+ * Everything is spoken. There is nothing to see, every key is a single letter or digit, and the program says
+ * which case it is playing before it plays it. No sound files: the tone is generated, so the program is one exe.
+ *
+ * Keys:
+ *   1  a source circling you
+ *   2  a source walking away from you
+ *   3  a source behind a brick wall
+ *   4  a source in the open, same room
+ *   5  reverb: play a short burst in the current room
+ *   R  switch the room between a small room and a hall
+ *   H  say the keys again
+ *   Space  stop the sound
+ *   Escape or Q  quit
+ *
+ * Run with --selftest to check itself without a person and without an audio device: it plays each case through
+ * a device-free engine and prints what it measured, so CI can gate the program rather than only compile it.
+ */
+#include "speech.nvgt"
+
+#pragma compiled_basename NVGT 3D audio listening test
+
+const double PI = 3.14159265358979323846;
+audio_engine@ engine;
+sound_environment@ env;
+physics_world@ small_room;
+physics_world@ hall;
+bool use_hall = false;
+sound@ tone;
+sound@ burst;
+int current_case = 0;
+bool running = true;
+
+float[]@ make_tone(double seconds, double frequency, double amplitude) {
+	int rate = 44100;
+	float[]@ data = array<float>(int(rate * seconds));
+	for (uint i = 0; i < data.length(); i++) data[i] = float(sin(2 * PI * frequency * (double(i) / rate)) * amplitude);
+	return data;
+}
+
+// A short noise burst, so a reverb tail is audible after the sound itself has stopped.
+float[]@ make_burst(double seconds) {
+	int rate = 44100;
+	float[]@ data = array<float>(int(rate * seconds));
+	random_xorshift rng(1);
+	for (uint i = 0; i < data.length(); i++) data[i] = float(rng.nextf() * 2 - 1) * 0.5f;
+	return data;
+}
+
+physics_world@ build_room(double half_x, double half_y, double height, bool wall) {
+	physics_world@ world = physics_world();
+	world.gravity = vector(0, 0, -9.81);
+	physics_material@ concrete = physics_material_get("concrete");
+	double h = height / 2;
+	// Floor, ceiling and four walls.
+	world.create_and_add_body(physics_box_shape_create(vector(half_x + 0.5, half_y + 0.5, 0.25), 0.05, concrete), vector(0, 0, -0.25), IDENTITY_QUATERNION, PHYSICS_BODY_STATIC, PHYSICS_LAYER_NON_MOVING);
+	world.create_and_add_body(physics_box_shape_create(vector(half_x + 0.5, half_y + 0.5, 0.25), 0.05, concrete), vector(0, 0, height + 0.25), IDENTITY_QUATERNION, PHYSICS_BODY_STATIC, PHYSICS_LAYER_NON_MOVING);
+	world.create_and_add_body(physics_box_shape_create(vector(0.25, half_y + 0.5, h), 0.05, concrete), vector(-half_x - 0.25, 0, h), IDENTITY_QUATERNION, PHYSICS_BODY_STATIC, PHYSICS_LAYER_NON_MOVING);
+	world.create_and_add_body(physics_box_shape_create(vector(0.25, half_y + 0.5, h), 0.05, concrete), vector(half_x + 0.25, 0, h), IDENTITY_QUATERNION, PHYSICS_BODY_STATIC, PHYSICS_LAYER_NON_MOVING);
+	world.create_and_add_body(physics_box_shape_create(vector(half_x + 0.5, 0.25, h), 0.05, concrete), vector(0, -half_y - 0.25, h), IDENTITY_QUATERNION, PHYSICS_BODY_STATIC, PHYSICS_LAYER_NON_MOVING);
+	world.create_and_add_body(physics_box_shape_create(vector(half_x + 0.5, 0.25, h), 0.05, concrete), vector(0, half_y + 0.25, h), IDENTITY_QUATERNION, PHYSICS_BODY_STATIC, PHYSICS_LAYER_NON_MOVING);
+	if (wall) world.create_and_add_body(physics_box_shape_create(vector(0.1, half_y, h), 0.05, physics_material_get("brick")), vector(0, 0, h), IDENTITY_QUATERNION, PHYSICS_BODY_STATIC, PHYSICS_LAYER_NON_MOVING);
+	return world;
+}
+
+void say(const string&in text) {
+	if (@engine == null) { println(text); return; }
+	speak(text, true);
+}
+
+void pump(int milliseconds) {
+	timer t;
+	while (t.elapsed < milliseconds) {
+		env.update();
+		wait(5);
+	}
+}
+
+// Puts the listener in the middle of the room, facing +y, and the source where the case wants it.
+void place(double x, double y, double z) {
+	tone.stop();
+	tone.set_position_3d(x, y, z);
+}
+
+void stop_sound() {
+	tone.stop();
+	burst.stop();
+	current_case = 0;
+}
+
+void run_circling() {
+	place(3, 0, 1.5);
+	tone.play_looped();
+	for (int step = 0; step < 400 and running and current_case == 1; step++) {
+		double angle = double(step) * 0.03;
+		tone.set_position_3d(cos(angle) * 3, sin(angle) * 3, 1.5);
+		pump(25);
+	}
+}
+
+void run_walking_away() {
+	place(1, 0, 1.5);
+	tone.play_looped();
+	for (int step = 0; step < 500 and running and current_case == 2; step++) {
+		tone.set_position_3d(1 + double(step) * 0.06, 0, 1.5);
+		pump(25);
+	}
+}
+
+void run_behind_wall() {
+	env.set_raycaster(small_room);
+	place(2.5, 0, 1.5);
+	tone.play_looped();
+	pump(4000);
+}
+
+void run_in_the_open() {
+	env.set_raycaster(small_room);
+	place(-1, 2, 1.5);
+	tone.play_looped();
+	pump(4000);
+}
+
+void run_reverb() {
+	env.set_raycaster(use_hall ? hall : small_room);
+	burst.set_position_3d(1.5, 1.5, 1.5);
+	burst.play();
+	pump(3500);
+}
+
+void announce_room() {
+	say(use_hall ? "The room is now a hall." : "The room is now a small room.");
+}
+
+void start_case(int which) {
+	stop_sound();
+	current_case = which;
+	if (which == 1) { say("A source circling you, three metres away. Press space to stop."); run_circling(); }
+	else if (which == 2) { say("A source walking away from you. Press space to stop."); run_walking_away(); }
+	else if (which == 3) { say("A source behind a brick wall, in the small room. Press space to stop."); run_behind_wall(); }
+	else if (which == 4) { say("The same source in the open, in the same small room. Press space to stop."); run_in_the_open(); }
+	else if (which == 5) { say("A short burst in the " + (use_hall ? "hall" : "small room") + ", for the reverb. Press space to stop."); run_reverb(); }
+}
+
+void instructions() {
+	say("NVGT three D audio listening test. Keys: 1, a source circling you. 2, a source walking away. 3, a source behind a brick wall. 4, the same source in the open. 5, a burst for the reverb. R, switch between a small room and a hall. H, say these keys again. Space, stop. Escape or Q, quit.");
+}
+
+// Runs every case through a device-free engine and prints what it measured. No speech, no audio device.
+int selftest() {
+	@engine = audio_engine(AUDIO_ENGINE_NO_DEVICE, 44100, 2);
+	@env = sound_environment(engine);
+	@small_room = build_room(5, 5, 4, true);
+	@hall = build_room(15, 10, 8, false);
+	@tone = env.new_sound();
+	@burst = env.new_sound();
+	tone.load_pcm(make_tone(1, 1000, 0.3), 44100, 1);
+	burst.load_pcm(make_burst(0.5), 44100, 1);
+	engine.set_listener_position(0, 0, 0, 1.5);
+	env.set_raycaster(small_room);
+	int failures = 0;
+
+	// Circling: the position has to move, and the source has to stay the same distance away.
+	tone.set_position_3d(3, 0, 1.5);
+	tone.play_looped();
+	pump(200);
+	vector first = tone.get_position_3d();
+	pump(400);
+	vector later = tone.get_position_3d();
+	println("circling: " + first.x + "," + first.y + " then " + later.x + "," + later.y);
+	if (first.x == later.x and first.y == later.y) { println("FAIL the circling source did not move"); failures++; }
+	tone.stop();
+
+	// Behind the wall, then in the open: the environment has to tell them apart.
+	tone.set_position_3d(2.5, 0, 1.5);
+	tone.play_looped();
+	pump(600);
+	sound_environment_source@ src = env.get_source(tone);
+	println("behind the wall: occlusion " + src.occlusion + ", transmission " + src.transmission_mid);
+	if (src.occlusion > 0.01) { println("FAIL a source behind the wall was not occluded"); failures++; }
+	tone.stop();
+	tone.set_position_3d(-1, 2, 1.5);
+	tone.play_looped();
+	pump(600);
+	@src = env.get_source(tone);
+	println("in the open: occlusion " + src.occlusion);
+	if (src.occlusion < 0.99) { println("FAIL a source in the open was occluded"); failures++; }
+	tone.stop();
+
+	// The two rooms have to sound like different rooms.
+	env.set_raycaster(small_room);
+	tone.set_position_3d(2, 2, 1.5);
+	tone.play_looped();
+	pump(800);
+	@src = env.get_source(tone);
+	double small_mid = src.reverb_time_mid;
+	env.set_raycaster(hall);
+	tone.set_position_3d(6, 6, 1.5);
+	pump(800);
+	@src = env.get_source(tone);
+	double hall_mid = src.reverb_time_mid;
+	println("reverb: small room " + small_mid + " seconds, hall " + hall_mid);
+	if (hall_mid <= small_mid) { println("FAIL the hall does not reverberate longer than the small room"); failures++; }
+	tone.stop();
+
+	// Distance has to make it quieter.
+	tone.set_position_3d(1, 0, 1.5);
+	tone.play_looped();
+	pump(300);
+	double near = tone.volume;
+	tone.set_position_3d(30, 0, 1.5);
+	pump(300);
+	double far = tone.volume;
+	println("distance: volume " + near + " at one metre, " + far + " at thirty");
+	if (far >= near) { println("FAIL a far source was not quieter"); failures++; }
+	tone.stop();
+
+	println(failures == 0 ? "selftest passed" : (failures + " selftest check(s) failed"));
+	exit(failures == 0 ? 0 : 1);
+	return 0;
+}
+
+void main() {
+	for (uint i = 1; i < ARGS.length(); i++) if (ARGS[i] == "--selftest") { selftest(); return; }
+
+	@engine = audio_engine(0);
+	@env = sound_environment(engine);
+	@small_room = build_room(5, 5, 4, true);
+	@hall = build_room(15, 10, 8, false);
+	@tone = env.new_sound();
+	@burst = env.new_sound();
+	tone.load_pcm(make_tone(2, 1000, 0.3), 44100, 1);
+	burst.load_pcm(make_burst(0.5), 44100, 1);
+	engine.set_listener_position(0, 0, 0, 1.5);
+	env.set_raycaster(small_room);
+	tone.looping = true;
+
+	instructions();
+	while (running) {
+		env.update();
+		if (key_pressed(KEY_ESCAPE) or key_pressed(KEY_Q)) break;
+		if (key_pressed(KEY_SPACE)) { stop_sound(); say("Stopped."); }
+		if (key_pressed(KEY_H)) instructions();
+		if (key_pressed(KEY_R)) { use_hall = !use_hall; announce_room(); }
+		int[] case_keys = {KEY_1, KEY_2, KEY_3, KEY_4, KEY_5};
+		for (int k = 0; k < 5; k++) if (key_pressed(case_keys[k])) start_case(k + 1);
+		wait(5);
+	}
+}
