@@ -23,6 +23,9 @@
  */
 #include "speech.nvgt"
 
+// Steam Audio is linked into this engine, so the pragma resolves to the static plugin rather than a DLL. It is
+// still needed: it is what tells the compiler the sound_environment types exist.
+#pragma plugin nvgt_phonon
 #pragma compiled_basename NVGT 3D audio listening test
 
 const double PI = 3.14159265358979323846;
