@@ -59,20 +59,25 @@ jobs:
       run: |
         & ./release/nvgt.exe -c listening_test/listening_test.nvgt
         if ($LASTEXITCODE -ne 0) { throw "compiling the listening test exited with $LASTEXITCODE" }
-        $exe = Get-ChildItem -Path . -Recurse -Filter "*.exe" |
-          Where-Object { $_.Name -like "*listening*" -or $_.Name -like "*3D*" } |
+        # -c writes a release package next to the project, named from the compiled_basename pragma. Measured
+        # 1 January 2027: "Success!: Release build succeeded in 741ms, saved to ...\NVGT 3 D audio listening
+        # test.zip", so the product is a zip and the exe is inside it.
+        $product = Get-ChildItem -Path . -Filter "*.zip" |
+          Where-Object { $_.Name -like "*listening*" -or $_.Name -like "*3 D*" -or $_.Name -like "*3D*" } |
           Sort-Object LastWriteTime -Descending | Select-Object -First 1
-        if (!$exe) { throw "no compiled exe was produced" }
-        Write-Output "compiled: $($exe.FullName) ($($exe.Length) bytes)"
+        if (!$product) { throw "the compiler produced no release package" }
+        Write-Output "compiled package: $($product.FullName) ($($product.Length) bytes)"
         New-Item -ItemType Directory -Force -Path out | Out-Null
-        Copy-Item $exe.FullName "out/$($exe.Name)"
-        # Nothing may sit beside it: Steam Audio is in the engine, and the point is a single file a person can
-        # double click. If the compiler needed anything else this is where it would show.
+        Expand-Archive -Path $product.FullName -DestinationPath out -Force
+        # Nothing may sit beside the exe: Steam Audio is in the engine, so a single file is the whole product.
         Get-ChildItem out | Select-Object Name, Length | Format-Table
+        if (!(Get-ChildItem -Path out -Filter "*.exe")) { throw "the package contains no exe" }
+
     - name: check the exe against itself
       shell: pwsh
       run: |
         $exe = Get-ChildItem -Path out -Filter "*.exe" | Select-Object -First 1
+        Write-Output "running $($exe.Name) --selftest"
         $out = & $exe.FullName --selftest 2>&1
         $out | ForEach-Object { Write-Output $_ }
         if ($LASTEXITCODE -ne 0) { throw "the listening test's selftest exited with $LASTEXITCODE" }
