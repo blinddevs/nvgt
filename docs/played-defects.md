@@ -23,7 +23,10 @@ Why no automated pass found it: the engine has no key injection, so no CI case c
 menu, and `run_extended` blocks until a key arrives. The proof is `test/interact/dynamic_menu_enter_on_open.nvgt`,
 played with a keyboard, and a port launched on the fixed build with enter as the first key.
 
-Thirteen ports in the port tree carry their own copy of this class and keep the defect until they are
-re-vendored from this include: balloon-master, brain-station-alpha, build-to-survive, clashes-of-the-sky,
-crimson-splash, dangerous-drive, island-war, real-world, redspot-old, redsword, streets-of-chaos-unreleased,
-the-killer-old and ttspad.
+### This fix does not reach the corpus yet
+
+The engine's copy is right now, and every future conversion gets the right behaviour from it. No port in the
+tree includes it: in the tree measured on 1 January 2027, 118 of the 340 port directories define their own
+`dynamic_menu` class, 91 of them at `includes/classes/dynamic_menu.nvgt`, and none includes
+`bgt_dynamic_menu.nvgt`. The lane counts 236 of 371 over its fuller tree. So a port keeps the dead enter until
+its own copy is changed, which is the lane's scripted sweep, not this commit.
