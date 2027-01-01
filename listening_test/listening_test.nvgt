@@ -20,6 +20,10 @@
  *
  * Run with --selftest to check itself without a person and without an audio device: it plays each case through
  * a device-free engine and prints what it measured, so CI can gate the program rather than only compile it.
+ *
+ * Run with --drive to check the interactive path itself: it starts the engine with a device, runs every case and
+ * the room switch with nobody at the keyboard, and says so in drive.txt. That is the smoke test, and it exists
+ * because "it compiles" is not "it does not fall over when a key is pressed".
  */
 #include "speech.nvgt"
 
@@ -44,6 +48,7 @@ sound@ tone;
 sound@ burst;
 int current_case = 0;
 bool running = true;
+bool driving = false; // --drive: the smoke test, which runs the interactive path with nobody at the keyboard.
 
 float[]@ make_tone(double seconds, double frequency, double amplitude) {
 	int rate = 44100;
@@ -77,8 +82,19 @@ physics_world@ build_room(double half_x, double half_y, double height, bool wall
 	return world;
 }
 
+file drive_log;
+void drive_line(const string&in text) {
+	println(text);
+	if (driving) drive_log.write(text + "\r\n");
+}
+
 void say(const string&in text) {
 	if (@engine == null) { println(text); return; }
+	if (driving) { // The smoke test speaks too, so speech is exercised, but a machine with no voice must not fail it.
+		try { speak(text, true); }
+		catch { drive_line("speech failed on this machine, which the smoke test does not count as a failure: " + get_exception_info()); }
+		return;
+	}
 	speak(text, true);
 }
 
@@ -306,7 +322,47 @@ int selftest() {
 	return 0;
 }
 
+// The smoke test: the same setup and the same functions the keys reach, run with a real engine and nobody at the
+// keyboard, then a second of the interactive loop. It proves the program starts, builds its rooms, plays every
+// case and survives the loop; it cannot prove a key arrives, only that everything a key reaches runs.
+int drive() {
+	drive_log.open("drive.txt", "wb");
+	@engine = audio_engine(0);
+	@env = sound_environment(engine);
+	@small_room = build_room(5, 5, 4, true);
+	@hall = build_room(15, 10, 8, false);
+	@tone = env.new_sound();
+	@burst = env.new_sound();
+	tone.load_pcm(make_tone(2, 1000, 0.3), 44100, 1);
+	burst.load_pcm(make_burst(0.5), 44100, 1);
+	enter_room(small_room, WALLED_LISTENER_X);
+	tone.looping = true;
+	drive_line("engine started, rooms built, sounds loaded");
+	instructions();
+	int[] cases = {1, 2, 3, 4, 5};
+	for (uint i = 0; i < cases.length(); i++) {
+		drive_line("case " + cases[i] + " starting");
+		start_case(cases[i]);
+		stop_sound();
+		drive_line("case " + cases[i] + " ran and stopped without falling over");
+	}
+	use_hall = true;
+	announce_room();
+	drive_line("the room switch announced itself");
+	timer t;
+	while (t.elapsed < 1000) {
+		env.update();
+		wait(5);
+	}
+	drive_line("the interactive loop ran for a second with no key pressed");
+	drive_line("drive passed");
+	drive_log.close();
+	exit(0);
+	return 0;
+}
+
 void main() {
+	for (uint i = 1; i < ARGS.length(); i++) if (ARGS[i] == "--drive") { driving = true; drive(); return; }
 	for (uint i = 1; i < ARGS.length(); i++) if (ARGS[i] == "--selftest") { selftest(); return; }
 
 	@engine = audio_engine(0);
