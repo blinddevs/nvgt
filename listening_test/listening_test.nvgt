@@ -50,7 +50,7 @@ float[]@ make_tone(double seconds, double frequency, double amplitude) {
 float[]@ make_burst(double seconds) {
 	int rate = 44100;
 	float[]@ data = array<float>(int(rate * seconds));
-	random_xorshift rng(1);
+	random_xorshift rng(uint(1));
 	for (uint i = 0; i < data.length(); i++) data[i] = float(rng.nextf() * 2 - 1) * 0.5f;
 	return data;
 }
@@ -172,9 +172,9 @@ int selftest() {
 	tone.set_position_3d(3, 0, 1.5);
 	tone.play_looped();
 	pump(200);
-	vector first = tone.get_position_3d();
+	vector@ first = tone.get_position_3d();
 	pump(400);
-	vector later = tone.get_position_3d();
+	vector@ later = tone.get_position_3d();
 	println("circling: " + first.x + "," + first.y + " then " + later.x + "," + later.y);
 	if (first.x == later.x and first.y == later.y) { println("FAIL the circling source did not move"); failures++; }
 	tone.stop();
