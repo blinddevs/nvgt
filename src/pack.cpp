@@ -575,10 +575,14 @@ bool find_embedded_pack(std::string& filename, uint64_t& file_offset, uint64_t& 
 // is the only way to give them both names: this AngelScript has no typedef, and a script wrapper class could
 // not be passed where the sound system wants a pack_interface.
 //
-// Temporary: the BGT name belongs to the legacy sound plugin, which registers pack itself
-// (plugin/legacy_sound/pack.cpp), but that plugin cannot load beside the engine's own sound registrations
-// today, so nothing provides the name for projects. This alias comes out when the plugin reconciliation in
-// legacy-sound-plugin-reconciliation.md lands.
+// The BGT name is deliberately NOT registered here any more. It was, from 29 December 2026 to 1 January 2027,
+// as a stopgap because the legacy sound plugin that owns it cannot load beside the engine's sound registrations
+// yet. The stopgap cost more than it bought: an extended data type called pack shadows a variable name that
+// converted BGT games use constantly, and eleven ports in the corpus stopped compiling on "Name conflict. 'pack'
+// is an extended data type" while nothing gained, because no game in the corpus declares a pack type - the only
+// live user was our own legacy_sound_pool.nvgt, which now says pack_file. When the plugin reconciliation in
+// legacy-sound-plugin-reconciliation.md lands, the BGT name comes back from the plugin, which registers it
+// itself in the configuration built for it, and no engine-wide alias is needed.
 static void register_pack_type(asIScriptEngine* engine, const std::string& name) {
 	engine->RegisterObjectType(name.c_str(), 0, asOBJ_REF);
 	engine->RegisterObjectBehaviour(name.c_str(), asBEHAVE_FACTORY, (name + "@ a()").c_str(), asFUNCTION(pack::make), asCALL_CDECL);
@@ -605,10 +609,6 @@ void RegisterScriptPack(asIScriptEngine* engine) {
 	engine->RegisterObjectBehaviour("pack_interface", asBEHAVE_ADDREF, "void b()", asMETHOD(pack_interface, duplicate), asCALL_THISCALL);
 	engine->RegisterObjectBehaviour("pack_interface", asBEHAVE_RELEASE, "void c()", asMETHOD(pack_interface, release), asCALL_THISCALL);
 	register_pack_type(engine, "pack_file");
-#ifndef NVGT_LEGACY_SOUND_MODEL
-	// BGT projects say pack. The legacy sound plugin registers that name itself, so in a
-	// configuration built for it this alias would be a second owner of one name.
-	register_pack_type(engine, "pack");
-#endif
+// No "pack" registration: see the comment on register_pack_type above. The legacy sound plugin owns that name.
 	engine->RegisterObjectMethod("pack_interface", "pack_file@ opCast()", asFUNCTION((pack_interface::op_cast<pack_interface, pack>)), asCALL_CDECL_OBJFIRST);
 }
