@@ -66,17 +66,17 @@ shared string string_to_upper_case(const string& in str) {
 	return str.upper();
 }
 shared string[]@ string_split(const string& in str, const string& in delim, bool full = true) {
-	// BGT answers a split of an empty string with an array holding one empty string; NVGT's split
-	// answers with an empty array. Converted games index the result directly - parsed[0] on a line
-	// read from a config file - so on a blank line BGT gave them "" and NVGT throws "Index out of
-	// bounds". Measured 31 December 2026 on a converted BGT MMORPG: 353 call sites, every one of
-	// them a crash waiting for a blank line. Only this case is changed; what BGT does with ",a" or
-	// "a,,b" has not been measured, so nothing is claimed about it.
-	if (str.length() == 0) {
-		string[]@ empty = array<string>();
-		empty.insert_last("");
-		return empty;
-	}
+	// This was changed on 31 December 2026 to answer a split of an empty string with one empty part,
+	// on the argument that converted games index the result directly - parsed[0] on a line read from
+	// a config file - and that 353 call sites in one converted MMORPG were each a crash waiting for a
+	// blank line. That was a count of call sites, not a game watched crashing. On 1 January 2027 a
+	// sweep of 66 ports on one rig measured the other side of it: 13 ports that spoke before the
+	// change were silent after it, none gained anything, and island-war threw "Index out of bounds"
+	// in its own translate(), which splits every line of a .lang file by "___" and reads q[1] without
+	// a length check - a trailing blank line gave it a one-part array. A measurement beats a count of
+	// call sites, so the empty case is back to what the corpus was built against. Both numbers are
+	// kept here so the next person sees the whole trade: 353 sites that might crash against 13 games
+	// that did.
 	return str.split(delim, full);
 }
 shared int string_contains(const string& in str, const string& in search, int occurance = 1) {

@@ -1,22 +1,36 @@
-// BGT's string_split answers a split of an empty string with an array holding one empty string, and
-// NVGT's split answers with an empty array. Converted games index the result directly - parsed[0] on
-// a line read from a config file - so on a blank line BGT handed them "" and NVGT throws "Index out
-// of bounds". Measured on a converted BGT MMORPG on 31 December 2026: 353 call sites, every one of
-// them a crash waiting for a blank line.
+// What string_split does with an empty string, and why this case asserts the empty answer.
 //
-// What this case asserts: the empty case, and that the ordinary cases are untouched by the change.
-// What it deliberately does not assert: what BGT does with ",a", "a," or "a,,b". Nobody has
-// measured that against a BGT build, and this engine's split drops the empty fields in those cases,
-// so freezing today's answer here would turn a guess into a gate.
+// On 31 December 2026 the include was changed so that splitting an empty string gave one empty part,
+// on this argument: converted games index the result directly - parsed[0] on a line read from a config
+// file - so a blank line would crash them, and one converted BGT MMORPG was counted at 353 call sites
+// that would. That was a count of call sites. Nobody watched a game crash.
+//
+// On 1 January 2027 the port lane swept 66 ports with the same tree, the same rig and the same script,
+// old engine against new: 13 ports that spoke before were silent after, and none gained anything. The
+// concrete trace was island-war throwing "Index out of bounds" in its own translate(), which splits
+// every line of a .lang file by "___" and reads q[1] without a length check; a trailing blank line in
+// the file became a one-part array where it had been no part at all.
+//
+// So the empty case is back to what the corpus was built against, and this case asserts that: an empty
+// string gives no parts. Both numbers are here on purpose - 353 call sites that might crash against 13
+// games that did - because the next person to have this idea should see the whole trade.
+//
+// What is still not measured: what BGT itself does with an empty string, and what it does with ",a",
+// "a," or "a,,b". This engine's split drops the empty fields in those cases; freezing an answer here
+// would turn a guess into a gate.
 #include "bgt_compat.nvgt"
 
 void test_bgt_compat_string_split() {
 	string[]@ empty = string_split("", ",");
-	assert(empty.length() == 1, "splitting an empty string gave " + empty.length() + " parts, not the one empty part BGT gives");
-	assert(empty[0] == "", "splitting an empty string gave a part that is not empty");
+	assert(empty.length() == 0, "splitting an empty string gave " + empty.length() + " parts, and the corpus needs none");
 
 	string[]@ blank_line = string_split("", "\n");
-	assert(blank_line.length() == 1, "splitting an empty string by a newline gave " + blank_line.length() + " parts, not one");
+	assert(blank_line.length() == 0, "splitting an empty string by a newline gave " + blank_line.length() + " parts, and the corpus needs none");
+
+	// A line that carries its delimiter still splits into its parts, which is the case island-war's
+	// translate() relies on for every line of a .lang file that is not blank.
+	string[]@ pair = string_split("one___1", "___");
+	assert(pair.length() == 2 and pair[0] == "one" and pair[1] == "1", "splitting a language line by ___ did not give its two halves");
 
 	string[]@ two = string_split("a,b", ",");
 	assert(two.length() == 2, "splitting a,b gave " + two.length() + " parts, not two");
