@@ -78,10 +78,14 @@ jobs:
       run: |
         $exe = Get-ChildItem -Path out -Filter "*.exe" | Select-Object -First 1
         Write-Output "running $($exe.Name) --selftest"
-        $out = & $exe.FullName --selftest 2>&1
-        $out | ForEach-Object { Write-Output $_ }
-        if ($LASTEXITCODE -ne 0) { throw "the listening test's selftest exited with $LASTEXITCODE" }
-        if (-not ($out -match "selftest passed")) { throw "the listening test's selftest did not pass" }
+        # A compiled NVGT product has no console, so & gives no exit code and no stdout. Start-Process with
+        # -Wait -PassThru gives the exit code, and the program writes what it measured to selftest.txt beside it.
+        $p = Start-Process -FilePath $exe.FullName -ArgumentList "--selftest" -WorkingDirectory (Resolve-Path out) -Wait -PassThru
+        $log = Join-Path (Resolve-Path out) "selftest.txt"
+        if (Test-Path $log) { Get-Content $log | ForEach-Object { Write-Output $_ } } else { throw "the selftest wrote no selftest.txt" }
+        if ($p.ExitCode -ne 0) { throw "the listening test's selftest exited with $($p.ExitCode)" }
+        if (-not ((Get-Content $log -Raw) -match "selftest passed")) { throw "the listening test's selftest did not pass" }
+        Remove-Item $log
     - name: package
       shell: pwsh
       run: |

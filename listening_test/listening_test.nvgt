@@ -155,7 +155,16 @@ void instructions() {
 }
 
 // Runs every case through a device-free engine and prints what it measured. No speech, no audio device.
+// A compiled NVGT product has no console, so the selftest writes what it measured to a file as well as printing
+// it. The workflow reads the file; a person running --selftest by hand sees the same lines in selftest.txt.
+file selftest_log;
+void selftest_line(const string&in text) {
+	println(text);
+	selftest_log.write(text + "\r\n");
+}
+
 int selftest() {
+	selftest_log.open("selftest.txt", "wb");
 	@engine = audio_engine(AUDIO_ENGINE_NO_DEVICE, 44100, 2);
 	@env = sound_environment(engine);
 	@small_room = build_room(5, 5, 4, true);
@@ -182,15 +191,15 @@ int selftest() {
 	tone.play_looped();
 	pump(600);
 	sound_environment_source@ src = env.get_source(tone);
-	println("behind the wall: occlusion " + src.occlusion + ", transmission " + src.transmission_mid);
-	if (src.occlusion > 0.01) { println("FAIL a source behind the wall was not occluded"); failures++; }
+	selftest_line("behind the wall: occlusion " + src.occlusion + ", transmission " + src.transmission_mid);
+	if (src.occlusion > 0.01) { selftest_line("FAIL a source behind the wall was not occluded"); failures++; }
 	tone.stop();
 	tone.set_position_3d(-1, 2, 1.5);
 	tone.play_looped();
 	pump(600);
 	@src = env.get_source(tone);
-	println("in the open: occlusion " + src.occlusion);
-	if (src.occlusion < 0.99) { println("FAIL a source in the open was occluded"); failures++; }
+	selftest_line("in the open: occlusion " + src.occlusion);
+	if (src.occlusion < 0.99) { selftest_line("FAIL a source in the open was occluded"); failures++; }
 	tone.stop();
 
 	// The two rooms have to sound like different rooms.
@@ -205,8 +214,8 @@ int selftest() {
 	pump(800);
 	@src = env.get_source(tone);
 	double hall_mid = src.reverb_time_mid;
-	println("reverb: small room " + small_mid + " seconds, hall " + hall_mid);
-	if (hall_mid <= small_mid) { println("FAIL the hall does not reverberate longer than the small room"); failures++; }
+	selftest_line("reverb: small room " + small_mid + " seconds, hall " + hall_mid);
+	if (hall_mid <= small_mid) { selftest_line("FAIL the hall does not reverberate longer than the small room"); failures++; }
 	tone.stop();
 
 	// Distance has to make it quieter.
@@ -217,11 +226,12 @@ int selftest() {
 	tone.set_position_3d(30, 0, 1.5);
 	pump(300);
 	double far = tone.volume;
-	println("distance: volume " + near + " at one metre, " + far + " at thirty");
-	if (far >= near) { println("FAIL a far source was not quieter"); failures++; }
+	selftest_line("distance: volume " + near + " at one metre, " + far + " at thirty");
+	if (far >= near) { selftest_line("FAIL a far source was not quieter"); failures++; }
 	tone.stop();
 
-	println(failures == 0 ? "selftest passed" : (failures + " selftest check(s) failed"));
+	selftest_line(failures == 0 ? "selftest passed" : (failures + " selftest check(s) failed"));
+	selftest_log.close();
 	exit(failures == 0 ? 0 : 1);
 	return 0;
 }
