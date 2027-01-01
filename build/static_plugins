@@ -18,5 +18,7 @@
 # Steam Audio's HRTF, binaural node and sound_environment, linked into the engine itself. A build without this
 # needs nvgt_phonon.dll beside the exe before a game can use 3D audio, which is the difference between a game
 # that ships with spatial audio and one that ships with a file nobody copied. The dependency is already in
-# vcpkg (steam-audio, libmysofa), so this costs link time rather than a new download.
+# vcpkg (steam-audio, libmysofa), so this costs link time rather than a new download. A legacy_sound=1 build
+# drops it in SConstruct, because the legacy sound plugin already provides sound_environment and the two cannot
+# both define it.
 nvgt_phonon
