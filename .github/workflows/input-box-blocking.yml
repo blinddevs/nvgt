@@ -67,13 +67,15 @@ jobs:
         $script = (Resolve-Path "test/quick/input_box_blocking.nvgt").Path
         $exe = (Resolve-Path "release/nvgt.exe").Path
         Write-Output "running $script with nobody at the keyboard"
-        $p = Start-Process -FilePath $exe -ArgumentList "`"$script`"" -WorkingDirectory $dir -PassThru
-        $exited = $p.WaitForExit(20000)
         $log = Join-Path $dir "input_box_blocking.txt"
+        # The runner passes everything after -- to the script's ARGS, so the script writes to the path this step reads.
+        $p = Start-Process -FilePath $exe -ArgumentList "`"$script`" -- `"$log`"" -WorkingDirectory $dir -PassThru
+        $exited = $p.WaitForExit(20000)
         if (Test-Path $log) { Get-Content $log | ForEach-Object { Write-Output $_ } } else { Write-Output "the script wrote no input_box_blocking.txt" }
         if (-not $exited) {
           Stop-Process -Id $p.Id -Force
-          Write-Output "PASS: input_box was still waiting for input after twenty seconds, so it blocks"
+          if (-not (Test-Path $log) -or -not ((Get-Content $log -Raw) -match "before: calling input_box")) { throw "the process was still running but the script never reached the call, so this says nothing about input_box" }
+          Write-Output "PASS: the script reached input_box and was still waiting after twenty seconds, so it blocks"
         } else {
           throw "input_box returned without anyone typing: the log above says what it returned and after how long"
         }
