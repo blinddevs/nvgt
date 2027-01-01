@@ -1,0 +1,15 @@
+// BGT's string had get_size as well as length, and converted BGT games call it. One port's bytecode has
+// CALLSYS 333 string::get_size four times, each result compared against 0 - the original source was
+// if (myString.get_size() == 0) - and the same call on file compiled, so NVGT had kept get_size on file and
+// dropped it from string. The engine answers it now, as the same value length gives.
+void test_string_get_size() {
+	string text = "a piece of text";
+	assert(text.get_size() == 15, "get_size on a 15 byte string gave " + text.get_size());
+	assert(text.get_size() == text.length(), "get_size and length should be the same value, got " + text.get_size() + " and " + text.length());
+	string empty;
+	assert(empty.get_size() == 0, "get_size on an empty string gave " + empty.get_size());
+	// The shape the bytecode shows: a comparison against zero, which is what the port does with it.
+	assert((empty.get_size() == 0) and (text.get_size() != 0), "get_size has to compare against zero the way the port uses it");
+	string utf8 = "\xc3\xa9";
+	assert(utf8.get_size() == 2, "get_size counts bytes, as length does, so a two byte character gives 2, got " + utf8.get_size());
+}
