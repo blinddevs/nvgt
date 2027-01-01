@@ -1,0 +1,8 @@
+# Names that collide today and are settled: the engine keeps the name, the port shims give way, and the
+# converter lane stops emitting its own copy. The check passes while an entry is here and fails when a new
+# name collides. Remove an entry once the shims carrying it are gone; the list does not have to be exact,
+# it only has to not hide a new collision.
+get_sound_storage	# the engine keeps it: sound_storage is real engine state, the shim returned nothing
+list_sound_devices	# the engine keeps it (4a940f08, 30 December 2026): the shim was a stub returning an empty list
+number_to_hex_string	# the engine keeps it (31 December 2026): settled this way after the converter lane hit it
+open_sound_device	# the engine keeps it (4a940f08, 30 December 2026): the shim returned true and switched nothing
