@@ -1,0 +1,35 @@
+// input_box_speech() is the decision input_box() makes before it shows a text field: speak the caption, or stay
+// quiet because the game has just spoken it. A blind player who is asked a question the engine never reads cannot
+// answer it, and a player who hears the same question twice is being told the game does not know what it said. Both
+// halves are asserted here, and neither needs a person to type into a dialog.
+
+void input_box_speech_settle() { // Waits until nothing is speaking and the engine's window for "just spoken" has passed.
+	timer t;
+	while (screen_reader_is_speaking() and t.elapsed < 5000) wait(50);
+	wait(1100);
+}
+
+void test_input_box_speech() {
+	input_box_speech_settle();
+	string idle = input_box_speech("Name", "What is your name?");
+	assert(idle == "Name. What is your name?", "an input box should speak its caption when nothing was just spoken, got '" + idle + "'");
+	// A game that speaks its own prompt and then opens the field: the caption is left alone.
+	screen_reader_speak("What is your name?", true);
+	string quiet = input_box_speech("Name", "What is your name?");
+	assert(quiet.empty(), "the caption should stay quiet right after the game spoke, got '" + quiet + "'");
+	// Once the moment has passed it speaks again, so a game that spoke something unrelated a while ago still gets a
+	// caption read to the player.
+	input_box_speech_settle();
+	string again = input_box_speech("Name", "What is your name?");
+	assert(again == "Name. What is your name?", "the caption should be spoken once the moment has passed, got '" + again + "'");
+	// A title that repeats the caption is said once, not twice.
+	input_box_speech_settle();
+	assert(input_box_speech("What is your name?", "What is your name?") == "What is your name?", "a title that repeats the caption should be said once");
+	// Either half on its own is spoken, and two empty strings say nothing at all.
+	input_box_speech_settle();
+	assert(input_box_speech("Name", "") == "Name", "an empty caption should leave the title");
+	input_box_speech_settle();
+	assert(input_box_speech("", "What is your name?") == "What is your name?", "an empty title should leave the caption");
+	input_box_speech_settle();
+	assert(input_box_speech("", "").empty(), "two empty strings should say nothing");
+}

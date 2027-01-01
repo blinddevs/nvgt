@@ -15,6 +15,9 @@
 #include <limits>
 #include <algorithm>
 #include <unordered_map>
+#include <unordered_set>
+#include <atomic>
+#include <mutex>
 #include <thread>
 #include <miniaudio.h>
 #include <Poco/FileStream.h>
@@ -25,6 +28,7 @@
 #include "nvgt_angelscript.h"
 #include "tts.h"
 #include "misc_functions.h"
+#include "timestuff.h"
 #include "UI.h"
 #include "xplatform.h"
 using namespace std;
@@ -136,8 +140,59 @@ static void register_builtin_engines() {
 	register_native_tts();
 }
 
+// Speech activity, shared by every output path.
+//
+// The problem this solves: input_box() has to speak its caption for a blind player, but some games speak their own
+// prompt immediately before calling it, and hearing the same question twice is worse than hearing it once. So the
+// engine keeps one record of when speech last happened, written by every path that speaks, and input_box asks it.
+//
+// A speech start is stamped by the output path itself. The moment speech *stops* is stamped by
+// tts_sample_speech(), which the frame loop calls: no output path reports when it finishes, and a game that waits
+// for its own speech to end before calling input_box would otherwise look idle by the time the field appears.
+static std::atomic<uint64_t> g_speech_last_ms(0); // Last speech start, or last time speech was seen to stop.
+static std::atomic<uint64_t> g_speech_sampled_ms(0);
+static std::atomic<bool> g_screen_reader_was_speaking(false);
+static std::atomic<bool> g_voices_were_speaking(false);
+static std::mutex g_voices_mutex;
+static std::unordered_set<tts_voice*> g_live_voices; // Live tts_voice objects, so that one of them speaking is visible from outside it.
+static bool tts_voices_active() {
+	std::lock_guard<std::mutex> lock(g_voices_mutex);
+	for (tts_voice* voice : g_live_voices) if (voice->get_speaking()) return true;
+	return false;
+}
+void tts_note_speech() { g_speech_last_ms.store(ticks()); }
+bool tts_speech_active() { return screen_reader_is_speaking() || tts_voices_active(); }
+void tts_sample_speech() {
+	uint64_t now = ticks();
+	uint64_t sampled = g_speech_sampled_ms.load();
+	// Once a frame is enough, and this asks the screen reader, which is a call out of process. That query is new in
+	// the frame loop and it is the only new cost this change puts there, so if a game ever shows frame trouble the
+	// first thing to suspect is this line and the interval below it.
+	if (now - sampled < 50) return;
+	g_speech_sampled_ms.store(now);
+	// The two sources are tracked apart on purpose. A queued sound on a machine with no audio device never drains, so
+	// a tts_voice can report itself speaking for the rest of the process; if that were allowed to hold this record
+	// open it would silence every caption after it, which is the defect this whole change is fixing. The screen
+	// reader reports its own state truthfully, so its end is always seen.
+	if (screen_reader_is_speaking()) g_screen_reader_was_speaking.store(true);
+	else if (g_screen_reader_was_speaking.exchange(false)) g_speech_last_ms.store(now);
+	if (tts_voices_active()) g_voices_were_speaking.store(true);
+	else if (g_voices_were_speaking.exchange(false)) g_speech_last_ms.store(now);
+}
+bool tts_speech_was_recent(unsigned int window_ms) {
+	// The screen reader is asked directly rather than through the sampled record: it answers about itself, it does
+	// not get stuck, and while it is speaking the caption would interrupt the words the player is already hearing.
+	if (screen_reader_is_speaking()) return true;
+	uint64_t last = g_speech_last_ms.load();
+	return last != 0 && ticks() - last < window_ms;
+}
+
 // tts_voice implementation
 tts_voice::tts_voice(const string &engine_list) : RefCount(1), current_voice_index(-1) {
+	{
+		std::lock_guard<std::mutex> lock(g_voices_mutex);
+		g_live_voices.insert(this);
+	}
 	if (engine_registry.empty()) register_builtin_engines();
 	speaking.clear();
 	vector<string> engine_names;
@@ -151,6 +206,10 @@ tts_voice::tts_voice(const string &engine_list) : RefCount(1), current_voice_ind
 		if (engine) engines.push_back(engine);
 	}
 	refresh();
+}
+tts_voice::~tts_voice() {
+	std::lock_guard<std::mutex> lock(g_voices_mutex);
+	g_live_voices.erase(this);
 }
 void tts_voice::AddRef() { asAtomicInc(RefCount); }
 void tts_voice::Release() { if (asAtomicDec(RefCount) < 1) delete this; }
@@ -166,6 +225,7 @@ void *tts_voice::speak_to_pcm(const string &text, tts_audio_data** datablock) {
 	return tts_trim(*datablock);
 }
 bool tts_voice::speak(const string &text, bool interrupt) {
+	tts_note_speech(); // Stamped on the attempt: a game that tried to speak has still said the words.
 	voice_info *voice = get_voice_info(current_voice_index);
 	if (!voice) return false;
 	if (voice->engine->get_pcm_generation_state() == PCM_PREFERRED) {
@@ -224,8 +284,13 @@ bool tts_voice::speak_wait(const string &text, bool interrupt) {
 	if (voice->engine->get_pcm_generation_state() == PCM_PREFERRED) {
 		if (!speak(text, interrupt)) return false;
 		while (get_speaking()) wait(10);
+		tts_note_speech(); // It finished just now, which is what a caller right after this needs to know.
 		return true;
-	} else return voice->engine->speak(text, interrupt, true);
+	} else {
+		bool spoke = voice->engine->speak(text, interrupt, true);
+		tts_note_speech();
+		return spoke;
+	}
 }
 sound *tts_voice::speak_to_sound(const string &text) {
 	tts_audio_data* datablock;
