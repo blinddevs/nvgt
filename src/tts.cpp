@@ -544,6 +544,10 @@ void RegisterTTSVoice(asIScriptEngine *engine) {
 #endif
 	engine->RegisterObjectMethod("tts_voice", "bool speak_interrupt_wait(const string &in text)", asMETHOD(tts_voice, speak_interrupt_wait), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tts_voice", "bool refresh()", asMETHOD(tts_voice, refresh), asCALL_THISCALL);
+	// BGT's name for refresh(), as a method: sengokujidai calls voice.refresh_voice_list(). The C++ method was
+	// added on 31 December 2026 for exactly that port and never registered here, so the port kept stopping at
+	// "No matching symbol 'refresh_voice_list'" while the engine had the method all along.
+	engine->RegisterObjectMethod("tts_voice", "void refresh_voice_list()", asMETHOD(tts_voice, refresh_voice_list), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tts_voice", "bool stop()", asMETHOD(tts_voice, stop), asCALL_THISCALL);
 	engine->RegisterObjectMethod("tts_voice", "array<string>@ list_voices() const", asMETHOD(tts_voice, list_voices), asCALL_THISCALL);
 	// Alias the above as get_voice_names() for legacy BGT code.

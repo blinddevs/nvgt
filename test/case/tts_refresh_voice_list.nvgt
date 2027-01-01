@@ -1,0 +1,38 @@
+// BGT's tts_voice had refresh_voice_list() as a method, and sengokujidai calls voice.refresh_voice_list(). The
+// C++ method existed in this engine from 31 December 2026 but was never registered with the script engine, so the
+// port stopped at "No matching symbol 'refresh_voice_list'" against a build that had the method in it. This case
+// exists because "the method is in the class" and "a script can call it" are two different things, and the
+// difference cost a port a compile.
+//
+// The call is compiled out of process, the way the pack case does it, so that a registration going missing again
+// fails one case with the compiler's own message rather than taking the suite down.
+int compile_refresh_snippet(const string&in name, const string&in body, string&out output) {
+	string path = "tmp/" + name + ".nvgt";
+	file f;
+	if (!f.open(path, "w")) {
+		output = "could not write " + path;
+		return -1;
+	}
+	f.write(body);
+	f.close();
+	string[] args = {SCRIPT_EXECUTABLE, "-c", path};
+	process@ p = run(args, PROCESS_WAIT | PROCESS_CAPTURE | PROCESS_STDERR_TO_STDOUT);
+	if (@p == null or !p.valid) {
+		output = "could not start the compiler at " + SCRIPT_EXECUTABLE;
+		return -1;
+	}
+	int code = p.wait();
+	output = p.read();
+	file_delete(path);
+	return code;
+}
+
+void test_tts_refresh_voice_list() {
+	string output;
+	int code = compile_refresh_snippet("tts_refresh_voice_list", "void main() {\n\ttts_voice v;\n\tv.refresh_voice_list();\n}\n", output);
+	assert(code == 0, "a script must be able to call refresh_voice_list on a tts_voice, the way sengokujidai does; the compiler exited " + code + " and said: " + output);
+	// And the same name has to work on a real object, not only in a snippet.
+	tts_voice voice;
+	voice.refresh_voice_list();
+	assert(voice.get_voice_count() >= 1, "refresh_voice_list should leave a voice list behind, got " + voice.get_voice_count() + " voices");
+}
