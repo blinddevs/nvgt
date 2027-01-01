@@ -110,12 +110,14 @@ void enter_room(physics_world@ world, double listener_x) {
 	set_listener(listener_x, 0, 1.5);
 }
 
+int64 pumped_ms = 0; // How long the cases actually spent playing, which the smoke test checks rather than assumes.
 void pump(int milliseconds) {
 	timer t;
 	while (t.elapsed < milliseconds) {
 		env.update();
 		wait(5);
 	}
+	if (driving) pumped_ms += t.elapsed;
 }
 
 // Puts the source where the case wants it.
@@ -339,25 +341,35 @@ int drive() {
 	tone.looping = true;
 	drive_line("engine started, rooms built, sounds loaded");
 	instructions();
+	int failures = 0;
 	int[] cases = {1, 2, 3, 4, 5};
+	timer case_clock;
 	for (uint i = 0; i < cases.length(); i++) {
-		drive_line("case " + cases[i] + " starting");
+		case_clock.restart();
 		start_case(cases[i]);
+		int64 took = case_clock.elapsed;
 		stop_sound();
-		drive_line("case " + cases[i] + " ran and stopped without falling over");
+		drive_line("case " + cases[i] + " ran for " + took + " ms and stopped");
 	}
+	// The cases are supposed to play for seconds each. A case that returns at once has not played at all, which
+	// is a program that announces five things and then sits silent, so the time spent playing is checked rather
+	// than assumed from the fact that the call returned.
+	drive_line("the cases spent " + pumped_ms + " ms playing in total");
+	if (pumped_ms < 20000) { drive_line("FAIL the cases only played for " + pumped_ms + " ms, so they ended before they started"); failures++; }
 	use_hall = true;
 	announce_room();
 	drive_line("the room switch announced itself");
-	timer t;
-	while (t.elapsed < 1000) {
+	case_clock.restart();
+	while (case_clock.elapsed < 1000) {
 		env.update();
 		wait(5);
 	}
-	drive_line("the interactive loop ran for a second with no key pressed");
-	drive_line("drive passed");
+	int64 loop_ms = case_clock.elapsed;
+	drive_line("the interactive loop ran for " + loop_ms + " ms with no key pressed");
+	if (loop_ms < 900) { drive_line("FAIL the interactive loop returned after " + loop_ms + " ms"); failures++; }
+	drive_line(failures == 0 ? "drive passed" : (failures + " drive check(s) failed"));
 	drive_log.close();
-	exit(0);
+	exit(failures == 0 ? 0 : 1);
 	return 0;
 }
 
