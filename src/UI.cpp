@@ -202,8 +202,43 @@ void next_keyboard_layout() {
 	ActivateKeyboardLayout((HKL)HKL_NEXT, 0);
 	#endif
 }
+// The caption an input box speaks, and whether it speaks it at all.
+//
+// A text field opened by the engine is not read by a screen reader: NVDA announces nothing when it appears, so a
+// blind player is asked a question they never hear, types an answer to it and is then judged on the answer. Every
+// game that calls input_box() has this, which in the ports alone is 828 call sites in 138 games, so the fix belongs
+// in the engine rather than in each game.
+//
+// The rule against saying it twice: many games speak their own prompt and then call input_box(). If anything was
+// spoken in the last second, or is being spoken now, the caption is left alone. That is one change for every game,
+// including the ones that speak first, instead of a pass over every game to decide which ones should stop.
+//
+// Returns the text it spoke, or an empty string when it stayed quiet. Both halves are what the tests assert on.
+static const unsigned int input_box_speech_window_ms = 1000;
+std::string input_box_speech(const std::string& title, const std::string& caption) {
+	std::string text = title;
+	if (!caption.empty() && caption != title) text = text.empty() ? caption : text + ". " + caption;
+	if (text.empty()) return "";
+	if (tts_speech_was_recent(input_box_speech_window_ms)) return "";
+	if (screen_reader_has_braille()) screen_reader_braille(text);
+	if (screen_reader_has_speech()) {
+		screen_reader_speak(text, true);
+		return text;
+	}
+	// No screen reader: speak through the engine's own voices, which is what a game without one hears anyway.
+	static tts_voice* voice = nullptr;
+	if (!voice) {
+		voice = new tts_voice("");
+		voice->AddRef();
+	}
+	voice->speak(text, true);
+	return text;
+}
 std::string input_box(const std::string& title, const std::string& text, const std::string& default_value) {
 	#ifdef _WIN32
+	// Before the field appears, so the question is heard before the typing starts. The Apple and Android dialogs are
+	// native and their screen readers already read them, so nothing is said here on those platforms.
+	input_box_speech(title, text);
 	std::wstring titleU, textU, defaultU;
 	Poco::UnicodeConverter::convert(title, titleU);
 	Poco::UnicodeConverter::convert(text, textU);
@@ -496,6 +531,7 @@ void refresh_window() {
 }
 void wait(int ms) {
 	anticheat_check();
+	tts_sample_speech(); // Keeps the record of when speech stopped fresh, which input_box() reads.
 	thread_id_t current_thread = thread_current_thread_id();
 	if (!(g_window && g_WindowThreadId == current_thread) && !(g_tray_count > 0 && g_tray_thread_id == current_thread)) {
 		Poco::Thread::sleep(ms);
@@ -728,6 +764,7 @@ void RegisterUI(asIScriptEngine* engine) {
 	engine->RegisterGlobalFunction(_O("bool urlopen(const string &in url)"), asFUNCTION(urlopen), asCALL_CDECL);
 	engine->SetDefaultAccessMask(NVGT_SUBSYSTEM_UI);
 	engine->RegisterGlobalFunction(_O("string input_box(const string& in title, const string& in caption, const string& in default_value = '', uint64 flags = 0)"), asFUNCTION(input_box), asCALL_CDECL);
+	engine->RegisterGlobalFunction(_O("string input_box_speech(const string& in title, const string& in caption)"), asFUNCTION(input_box_speech), asCALL_CDECL);
 	engine->RegisterGlobalFunction(_O("bool info_box(const string& in title, const string& in caption, const string& in text, uint64 flags = 0)"), asFUNCTION(info_box), asCALL_CDECL);
 	engine->RegisterGlobalFunction(_O("void next_keyboard_layout()"), asFUNCTION(next_keyboard_layout), asCALL_CDECL);
 	engine->RegisterGlobalFunction("bool set_application_name(const string& in name)", asFUNCTION(set_application_name), asCALL_CDECL);
