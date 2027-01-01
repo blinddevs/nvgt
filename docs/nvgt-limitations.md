@@ -41,6 +41,26 @@ week. A branch with a green run that nobody merged is a failure, not progress.
 - The Windows counterpart of `linux-legacy-sound.yml`, so the legacy sound configuration is built and tested
   on both platforms rather than one.
 
+## Open, with the evidence on both sides
+
+### What `string_split` does with an empty string
+- **Reverted 1 January 2027**, to the behaviour the corpus was built against: an empty string gives no parts.
+  `c17bdd19` (31 December 2026) had changed it to give one empty part.
+- The case for the change, as it was made: converted games index the result directly - `parsed[0]` on a line read
+  from a config file - so a blank line would throw "Index out of bounds". One converted BGT MMORPG was counted at
+  **353 call sites** that would each be a crash waiting for a blank line. That was a count of call sites and an
+  inference from them; no game was watched crashing.
+- The case against it, measured on 1 January 2027 by the port lane: 66 ports, same tree, same rig, same script,
+  old engine (`83b0a8ed`, 15 December) against the new one. **13 ports that spoke were silent**, and **no port
+  gained anything**. The trace was `island-war` throwing "Index out of bounds" in its own `translate()`, which
+  splits every line of a `.lang` file by `___` and reads `q[1]` without a length check: a blank line became a
+  one-part array where it had been no part at all.
+- The decision, and the shape of it worth keeping: **353 call sites that might crash against 13 games that did.**
+  A measurement beats an argument, and this include exists to serve the corpus.
+- What is still not measured: what BGT itself does with an empty string, and what it does with `",a"`, `"a,"` or
+  `"a,,b"`. This engine's split drops the empty fields in those cases. If a port is ever seen crashing on
+  `parsed[0]` over a blank line, that port gets a length check and the include stays as the corpus expects.
+
 ## Fixed, with the proof still to come
 
 ### A text field that never says its question
