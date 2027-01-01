@@ -214,6 +214,11 @@ void next_keyboard_layout() {
 // including the ones that speak first, instead of a pass over every game to decide which ones should stop.
 //
 // Returns the text it spoke, or an empty string when it stayed quiet. Both halves are what the tests assert on.
+//
+// The price of that rule, recorded here rather than left to be discovered: a game that speaks something unrelated
+// within this second of opening a field - a key click, a menu blip - loses the caption for that field. That is the
+// deliberate cost of never asking the same question twice, and one second is the width of the window that trades
+// them off.
 static const unsigned int input_box_speech_window_ms = 1000;
 std::string input_box_speech(const std::string& title, const std::string& caption) {
 	std::string text = title;
