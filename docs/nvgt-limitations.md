@@ -169,3 +169,31 @@ week. A branch with a green run that nobody merged is a failure, not progress.
   had spoken - the same stuck state this entry describes, seen from the other side. The caption code was changed
   so that a stuck voice cannot hold it quiet, which is a workaround in one caller and not a fix to
   `get_speaking()` itself.
+
+### There is no global idle tick, so a game whose own loop blocks cannot service its network
+- **Open, engine limitation, 2 January 2027.** Found in Street Fire Arena, where the online menu is meant to
+  send a heartbeat every two seconds.
+- The engine's event surface is input only: `on_characters`, `on_key_press`, `on_key_release`, `on_key_repeat`,
+  `on_mouse_button_down`, `on_mouse_button_up`, `on_mouse_move`, `on_mouse_wheel`, and the four
+  `on_touch_finger_*` events (`src/events.cpp`). Nothing there is time-based or per frame, so `wait()` with no
+  input arriving dispatches nothing.
+- There is no global tick, but a form's own loop is a loop: `form.nvgt` calls `background_callback(this)` at the
+  top of every pass (`release/include/form.nvgt:646`), and `audioform_default_background_callback`
+  (`form.nvgt:120`) is the global default every form picks up unless it sets its own. So code can run while a
+  form waits for a key, once per pass, through that callback.
+- Measured in Street Fire Arena with a heartbeat installed in that callback: the connection survived 45 seconds
+  idle in the online menu, where it previously died at 15 to 19 seconds, login went through and the server
+  logged no disconnect. No threads were used; the ENet host stayed on the main thread.
+- The limitation that remains: a game whose own loop blocks somewhere other than a form's monitor, or that
+  drives a menu whose monitor blocks without such a callback, has no way to keep servicing the host, because
+  nothing outside an input event or a form pass runs. That is what a global `on_tick` would fix, and it is a
+  feature rather than a compatibility fix, so it is a decision for Arvin and deliberately not added here.
+- Threads are real and are **not** the answer, which is worth saying before someone spends a day on one. The
+  engine has `thread_pool` with `async<T>`, `mutex`, `thread_event`, atomics, reader-writer locks,
+  `thread_sleep`, `thread_yield`, `thread_is_main`, `thread_current_id`, and AngelScript coroutines for scripts.
+  But this engine's network is ENet serviced by `network::request(timeout)` (`src/network.cpp:111`): the host is
+  serviced there, packets leave when it is serviced or flushed, and an ENet host is not safe to service from two
+  threads at once. A worker thread calling `send()` hands ENet a packet that nothing transmits until the main
+  thread services the host again, and two threads servicing one host is a race.
+- What a port should do instead: keep the host on the main thread and give the form a background callback, or
+  own the loop yourself and call the form's `monitor()` once per pass so it does not block.
