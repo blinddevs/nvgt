@@ -1,0 +1,12 @@
+// BGT's mouse_update() returned bool, and a converted game that writes `if (mouse_update())` does not compile
+// against a version that returns nothing. That is a compatibility gap rather than a style question: the name is
+// one the engine claims to provide, so it has to be callable the way BGT's was.
+//
+// The case asserts the shape as well as the value: the `if` below would not compile at all against a void
+// mouse_update(), so a regression to void fails here rather than in a converted port.
+void test_mouse_update_returns_bool() {
+	if (!mouse_update())
+		assert(false, "mouse_update should report success, not nothing");
+	// A still mouse is a successful call: the answer is success, not movement.
+	assert(mouse_update() == true, "mouse_update should return true whether or not the mouse moved");
+}
