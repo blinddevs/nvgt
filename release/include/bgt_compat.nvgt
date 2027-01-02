@@ -166,14 +166,31 @@ string number_to_hex_string(double value) {
 	return negative? "-" + hex : hex;
 }
 
-// BGT reported where the mouse was inside the game window. NVGT has no window-space mouse position to report,
-// so these answer 0 rather than a number that would be wrong. Ports use them for hover and drag logic, which a
-// keyboard-driven game does not reach; a wrong value there would be worse than a still pointer.
-double get_MOUSE_X() {
-	return 0;
+// BGT's get_MOUSE_X and get_MOUSE_Y, registered as int, answer how far the mouse has moved since the last
+// mouse_update(), the same quantity as MOUSE_X and MOUSE_Y. That is not the cursor position, and the difference
+// is measured rather than argued.
+//
+// The reading was settled on mukholovets, played on a rig with a mouse, with the two candidate bindings built
+// against it. Bound to the position (MOUSE_ABSOLUTE_X and MOUSE_ABSOLUTE_Y) the player's x ran from 9753 to
+// 95418 in twelve seconds and never settled, at the centre of the window as much as at the edges, because the
+// game adds the value to a position every frame: a runaway. Bound to the movement it ran 20 to 59 as the cursor
+// moved right, back to 0 as it moved left, and held still when the cursor stopped, which is what a game that
+// steers by mouse movement expects. crimson-splash and dangerous-drive steer with deadzones of 7 and 5 on this
+// same value, which only makes sense as movement.
+//
+// This contradicts the bgt-next reconstruction in blinddevs/bgt-next-linux, whose src/core.cpp answers
+// get_MOUSE_X from GetCursorPos through ScreenToClient, a position. The games are the stronger witness: a port
+// that reproduces a runaway is not matching BGT, it is reproducing a guess. The reconstruction's mouse_update()
+// also only pumps messages, while here the movement is reset by it, so the two disagree about that function too.
+//
+// There is no automated case for this: the engine has no way to move a mouse, and the test suite runs with no
+// display. The evidence above is a person playing a port, and it is recorded here because the next person will
+// otherwise find core.cpp and change it back.
+int get_MOUSE_X() {
+	return int(MOUSE_X);
 }
-double get_MOUSE_Y() {
-	return 0;
+int get_MOUSE_Y() {
+	return int(MOUSE_Y);
 }
 
 // Most of these directory constants are functional.
