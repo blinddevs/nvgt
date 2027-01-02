@@ -6,3 +6,7 @@ get_sound_storage	# the engine keeps it: sound_storage is real engine state, the
 list_sound_devices	# the engine keeps it (4a940f08, 30 December 2026): the shim was a stub returning an empty list
 number_to_hex_string	# the engine keeps it (31 December 2026): settled this way after the converter lane hit it
 open_sound_device	# the engine keeps it (4a940f08, 30 December 2026): the shim returned true and switched nothing
+# get_MOUSE_X and get_MOUSE_Y: the engine's bgt_compat answers these (BGT registered them as int).
+# The shims give way: every port that stubs them fails to compile until its stub is removed.
+get_MOUSE_X
+get_MOUSE_Y

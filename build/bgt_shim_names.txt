@@ -17,6 +17,9 @@ bgt_pathfinder
 bgt_screen_reader_speak
 bgt_screen_reader_speak_interrupt
 bgt_speak
+cfu
+cfum
+cfus
 clear_map
 clear_zones
 download_file
@@ -45,8 +48,13 @@ ftp_send_as
 game_engine_version
 get_DIRECTORY_DESKTOP
 get_DIRECTORY_DESKTOP_VIRTUAL
+get_MOUSE_X
+get_MOUSE_Y
+get_MOUSE_Z
 get_headers
+get_length
 get_return_code
+get_size
 get_sound_storage
 get_tile_at
 get_tile_at_3d
