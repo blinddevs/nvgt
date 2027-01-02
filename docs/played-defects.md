@@ -11,17 +11,19 @@ repository would have caught it.
 Fixed 1 January 2027 in `release/include/bgt_dynamic_menu.nvgt`.
 
 `run()` opens the menu at position 0, which means nothing is selected yet, and enter was gated on
-`menu_position != 0`. A player who launched a game, heard the welcome and pressed enter, the key the game's
-own text tells them to press, got no response at all, and pressing it again got the same nothing until they
-had touched an arrow key.
+`menu_position != 0`. A player who launched a game, heard the welcome and pressed enter, the key the game's own
+text tells them to press, got no response at all, and pressing it again got the same nothing until they had
+touched an arrow key.
 
 Enter on position 0 now chooses the first item. The start position is unchanged, and so is what the menu
-announces when it opens, so no game says anything different than it did before; the key now does what the
-text already promised.
+announces when it opens, so no game says anything different than it did before; the key now does what the text
+already promised.
 
-Why no automated pass found it: the engine has no key injection, so no CI case can press enter on a running
-menu, and `run_extended` blocks until a key arrives. The proof is `test/interact/dynamic_menu_enter_on_open.nvgt`,
-played with a keyboard, and a port launched on the fixed build with enter as the first key.
+Why no automated pass found it: the menu needs a window, the engine only pumps events with one, and the CI
+suite runs with no display, so a case that opens a window hangs there. Nothing in the suite had ever opened a
+window. The proof is `test/interact/dynamic_menu_enter_on_open.nvgt`, played with a keyboard; it can also be
+driven unattended under a display, because `simulate_key_down` and `simulate_key_up` reach the menu loop as a
+real press. Checked both ways under Xvfb: the fixed include returns the first item, the old one never returns.
 
 ### This fix does not reach the corpus yet
 
