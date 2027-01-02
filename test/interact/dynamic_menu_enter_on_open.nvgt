@@ -1,15 +1,16 @@
-// dynamic_menu_enter_on_open.nvgt - played by a person, not run by CI.
+// dynamic_menu_enter_on_open.nvgt - played by a person, or driven unattended where there is a display.
 //
-// The engine has no key injection: nothing in a script can press a key, and dynamic_menu::run_extended
-// blocks until one arrives. So the proof that enter works on a menu that has just opened is a keyboard,
-// which is also the thing a player actually does.
-//
-// How to play it: launch it, and press enter as your very first key, with no arrow before it. A dialog
-// before the menu says the same thing in case you look away.
-//
-// Before 1 January 2027 this returned nothing: run() opens the menu at position 0, and enter was gated on
+// Before 1 January 2027 this did nothing: run() opens the menu at position 0, and enter was gated on
 // menu_position != 0, so the key the game's own text advertises did nothing until an arrow had been pressed.
 // Enter on 0 now chooses the first item. Position 0 and what is announced on open are unchanged.
+//
+// How to play it: launch it, and press enter as your very first key, with no arrow before it.
+//
+// Why it is not in test/case: the menu needs a window, the engine only pumps events with one, and the CI suite
+// runs with no display, so a case that opens a window hangs there. Under a display it can be driven without a
+// person: simulate_key_down(KEY_RETURN) and simulate_key_up(KEY_RETURN) before run() are read by the loop as a
+// real press. That is how this was checked on both builds - 1 on the fixed include, no return at all on the
+// old one - by running it under Xvfb.
 #include "bgt_dynamic_menu.nvgt"
 void main() {
 	show_window("dynamic menu enter on open");
