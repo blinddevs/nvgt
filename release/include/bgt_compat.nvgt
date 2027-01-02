@@ -167,25 +167,29 @@ string number_to_hex_string(double value) {
 }
 
 // BGT's get_MOUSE_X and get_MOUSE_Y, registered as int, answer how far the mouse has moved since the last
-// mouse_update(), the same quantity as MOUSE_X and MOUSE_Y. That is not the cursor position, and the difference
-// is measured rather than argued.
+// mouse_update(): the same quantity as MOUSE_X and MOUSE_Y. BGT's manual settles it in terms: "The mouse is a
+// relative movement device, which means that there is no meaningful absolute position information that can be
+// retrieved ... each call to this function updates the three global mouse movement constants with the amount
+// that the mouse has moved in each direction since the last call." So the name says X and the quantity is a
+// delta, which is the one thing about it that is easy to get wrong.
 //
-// The reading was settled on mukholovets, played on a rig with a mouse, with the two candidate bindings built
-// against it. Bound to the position (MOUSE_ABSOLUTE_X and MOUSE_ABSOLUTE_Y) the player's x ran from 9753 to
-// 95418 in twelve seconds and never settled, at the centre of the window as much as at the edges, because the
-// game adds the value to a position every frame: a runaway. Bound to the movement it ran 20 to 59 as the cursor
-// moved right, back to 0 as it moved left, and held still when the cursor stopped, which is what a game that
-// steers by mouse movement expects. crimson-splash and dangerous-drive steer with deadzones of 7 and 5 on this
-// same value, which only makes sense as movement.
+// Measured too, on mukholovets with a mouse, before the manual was found. Bound to the position
+// (MOUSE_ABSOLUTE_X and MOUSE_ABSOLUTE_Y) the player's x ran from 9753 to 95418 in twelve seconds and never
+// settled, at the centre of the window as much as at the edges, because the game adds the value to a position
+// every frame. Bound to the movement it ran 20 to 59 as the cursor moved right, back to 0 as it moved left, and
+// held still when the cursor stopped. crimson-splash and dangerous-drive steer with deadzones of 7 and 5 on
+// this value, which only reads as movement.
 //
-// This contradicts the bgt-next reconstruction in blinddevs/bgt-next-linux, whose src/core.cpp answers
-// get_MOUSE_X from GetCursorPos through ScreenToClient, a position. The games are the stronger witness: a port
-// that reproduces a runaway is not matching BGT, it is reproducing a guess. The reconstruction's mouse_update()
-// also only pumps messages, while here the movement is reset by it, so the two disagree about that function too.
+// This contradicts blinddevs/bgt-next-linux, whose src/core.cpp answers get_MOUSE_X from GetCursorPos through
+// ScreenToClient. That reconstruction is wrong about this function, and the manual is why.
 //
-// There is no automated case for this: the engine has no way to move a mouse, and the test suite runs with no
-// display. The evidence above is a person playing a port, and it is recorded here because the next person will
-// otherwise find core.cpp and change it back.
+// Two BGT behaviours around it that this engine does not have, recorded so nobody goes hunting: BGT's
+// mouse_update() returned bool, true for success rather than "the mouse moved", and BGT acquired the mouse on
+// the first call and released it again if it was not called for a second. NVGT's mouse_update() returns nothing
+// and needs no acquisition, because the window owns the mouse through SDL.
+//
+// There is no automated case for this: the engine cannot move a mouse and the test suite runs with no display.
+// The evidence is BGT's manual and a person playing a port.
 int get_MOUSE_X() {
 	return int(MOUSE_X);
 }
