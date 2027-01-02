@@ -166,14 +166,35 @@ string number_to_hex_string(double value) {
 	return negative? "-" + hex : hex;
 }
 
-// BGT reported where the mouse was inside the game window. NVGT has no window-space mouse position to report,
-// so these answer 0 rather than a number that would be wrong. Ports use them for hover and drag logic, which a
-// keyboard-driven game does not reach; a wrong value there would be worse than a still pointer.
-double get_MOUSE_X() {
-	return 0;
+// BGT's get_MOUSE_X and get_MOUSE_Y, registered as int, answer how far the mouse has moved since the last
+// mouse_update(): the same quantity as MOUSE_X and MOUSE_Y. BGT's manual settles it in terms: "The mouse is a
+// relative movement device, which means that there is no meaningful absolute position information that can be
+// retrieved ... each call to this function updates the three global mouse movement constants with the amount
+// that the mouse has moved in each direction since the last call." So the name says X and the quantity is a
+// delta, which is the one thing about it that is easy to get wrong.
+//
+// Measured too, on mukholovets with a mouse, before the manual was found. Bound to the position
+// (MOUSE_ABSOLUTE_X and MOUSE_ABSOLUTE_Y) the player's x ran from 9753 to 95418 in twelve seconds and never
+// settled, at the centre of the window as much as at the edges, because the game adds the value to a position
+// every frame. Bound to the movement it ran 20 to 59 as the cursor moved right, back to 0 as it moved left, and
+// held still when the cursor stopped. crimson-splash and dangerous-drive steer with deadzones of 7 and 5 on
+// this value, which only reads as movement.
+//
+// This contradicts blinddevs/bgt-next-linux, whose src/core.cpp answers get_MOUSE_X from GetCursorPos through
+// ScreenToClient. That reconstruction is wrong about this function, and the manual is why.
+//
+// Two BGT behaviours around it that this engine does not have, recorded so nobody goes hunting: BGT's
+// mouse_update() returned bool, true for success rather than "the mouse moved", and BGT acquired the mouse on
+// the first call and released it again if it was not called for a second. NVGT's mouse_update() returns nothing
+// and needs no acquisition, because the window owns the mouse through SDL.
+//
+// There is no automated case for this: the engine cannot move a mouse and the test suite runs with no display.
+// The evidence is BGT's manual and a person playing a port.
+int get_MOUSE_X() {
+	return int(MOUSE_X);
 }
-double get_MOUSE_Y() {
-	return 0;
+int get_MOUSE_Y() {
+	return int(MOUSE_Y);
 }
 
 // Most of these directory constants are functional.
