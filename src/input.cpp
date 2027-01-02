@@ -361,12 +361,18 @@ bool MouseReleased(unsigned char button) {
 bool mouse_up(unsigned char button) {
 	return !mouse_down(button);
 }
-void mouse_update() {
+bool mouse_update() {
 	g_MouseX = g_MouseRelX;
 	g_MouseY = g_MouseRelY;
 	g_MouseZ = g_MouseAbsZ - g_MousePrevZ;
 	g_MouseRelX = g_MouseRelY = 0;
 	g_MousePrevZ = g_MouseAbsZ;
+	// BGT's mouse_update() returned bool, and a ported game that writes if (mouse_update()) does not compile
+	// against a version that returns nothing. The answer is whether the call succeeded, not whether the mouse
+	// moved: a still mouse is a successful call. BGT also acquired the mouse on the first call and released it
+	// after a second without one; this engine does not need either, because the window owns the mouse through
+	// SDL, so there is nothing here that can fail and the answer is always true.
+	return true;
 }
 void SetCursorVisible(bool state) {
 	state ? SDL_ShowCursor() : SDL_HideCursor();
@@ -951,7 +957,7 @@ void RegisterInput(asIScriptEngine* engine) {
 	engine->RegisterGlobalFunction(_O("bool mouse_down(uint8 button)"), asFUNCTION(mouse_down), asCALL_CDECL);
 	engine->RegisterGlobalFunction(_O("bool mouse_released(uint8 button)"), asFUNCTION(MouseReleased), asCALL_CDECL);
 	engine->RegisterGlobalFunction(_O("bool mouse_up(uint8 button)"), asFUNCTION(mouse_up), asCALL_CDECL);
-	engine->RegisterGlobalFunction(_O("void mouse_update()"), asFUNCTION(mouse_update), asCALL_CDECL);
+	engine->RegisterGlobalFunction(_O("bool mouse_update()"), asFUNCTION(mouse_update), asCALL_CDECL);
 	engine->RegisterGlobalFunction(_O("bool get_MOUSE_AVAILABLE() property"), asFUNCTION(SDL_HasMouse), asCALL_CDECL);
 	engine->RegisterGlobalFunction(_O("bool get_mouse_grab() property"), asFUNCTION(GetMouseGrab), asCALL_CDECL);
 	engine->RegisterGlobalFunction(_O("void set_mouse_grab(bool grabbed) property"), asFUNCTION(SetMouseGrab), asCALL_CDECL);
