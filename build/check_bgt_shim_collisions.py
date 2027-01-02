@@ -34,7 +34,7 @@ import sys
 # lines are inside a function or class and are not global names. Comments and preprocessor lines are
 # skipped. The return type may carry shared, const and a handle or array suffix.
 DEFINITION = re.compile(
-    r'^(?:shared\s+|private\s+|protected\s+)*(?:const\s+)?[A-Za-z_][\w:<>\[\]@, ]*?\s+([A-Za-z_]\w*)\s*\([^;]*\)\s*(?:const\s*)?\{?\s*$')
+    r'^(?:shared\s+|private\s+|protected\s+)*(?:const\s+)?[A-Za-z_][\w:<>\[\]@, ]*?\s+([A-Za-z_]\w*)\s*\([^;]*\)\s*(?:const\s*)?(?:\{.*\}|\{)?\s*$')
 TYPE_DEFINITION = re.compile(r'^(?:shared\s+)?(?:class|interface|enum|mixin class)\s+([A-Za-z_]\w*)')
 
 
